@@ -241,6 +241,38 @@ footer.site nav { gap: 4px 18px; font-size: 13.5px; }
 .sz pre { margin: 0; overflow-x: auto; background: #f5f6f8; border: 1px solid var(--line); border-radius: 6px; padding: 16px 18px; font: 400 13.5px/1.6 var(--mono); color: var(--ink); }
 .sz pre .c { color: #7a828c; }
 .sz-cite { font-size: 15px; line-height: 1.6; border-top: 1px solid var(--line); padding-top: 12px; }
+.zd-row { display: flex; flex-wrap: wrap; gap: 6px; margin: 12px 0 0; }
+.zd-row + .zd-row { margin-top: 8px; }
+.zd-row button { font: 500 13.5px/1 var(--body); color: var(--muted); background: transparent; border: 1px solid var(--line); border-radius: 999px; padding: 8px 12px; cursor: pointer; }
+.zd-row button[aria-pressed="true"] { color: #fff; background: var(--navy); border-color: var(--navy); }
+.zd-row button:focus-visible, .zd-sels select:focus-visible, #zd-gen:focus-visible { outline: 2px solid var(--navy); outline-offset: 2px; }
+.zd-main { display: grid; grid-template-columns: minmax(0, 1fr) minmax(220px, 300px); gap: 20px clamp(24px, 4vw, 48px); margin-top: 16px; align-items: start; }
+.zd-sels { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 8px; }
+.zd-sels label { display: grid; gap: 4px; font-size: 12.5px; color: var(--muted); }
+.zd-sels select { font: 400 14px/1.2 var(--body); color: var(--ink); background: #fff; border: 1px solid var(--line); border-radius: 6px; padding: 8px; min-width: 0; }
+.zd-map { position: relative; width: 100%; max-width: 640px; aspect-ratio: 1; border: 1px solid var(--line); border-radius: 4px; overflow: hidden; background: #f5f6f8; touch-action: none; }
+.zd-map canvas { display: block; width: 100%; height: 100%; cursor: ew-resize; }
+.zd-tag { position: absolute; top: 8px; max-width: 46%; font: 500 12px/1.3 var(--body); color: var(--ink); background: rgba(255, 255, 255, .88); border-radius: 4px; padding: 4px 7px; pointer-events: none; }
+.zd-tag.l { left: 8px; } .zd-tag.r { right: 8px; text-align: right; }
+.zd-step { position: absolute; bottom: 8px; right: 8px; font: 600 12.5px/1 var(--mono); color: #fff; background: rgba(213, 94, 0, .92); border-radius: 4px; padding: 6px 8px; pointer-events: none; }
+.zd-load { position: absolute; inset: 0; display: grid; place-items: center; font-size: 14px; color: var(--muted); background: rgba(245, 246, 248, .7); }
+.zd-load[hidden] { display: none; }
+#zd-split { width: 100%; max-width: 640px; margin: 10px 0 2px; accent-color: var(--navy); }
+.zd-legend { display: flex; align-items: center; gap: 10px; max-width: 640px; font: 400 12.5px/1 var(--mono); color: var(--muted); }
+.zd-ramp { flex: 1; height: 10px; border-radius: 3px; }
+.zd-probe { display: flex; flex-wrap: wrap; gap: 4px 16px; max-width: 640px; min-height: 40px; margin-top: 10px; font-size: 13.5px; color: var(--muted); }
+.zd-probe b { color: var(--ink); font-weight: 600; font-variant-numeric: tabular-nums; }
+.zd-side h4 { font: 600 15px/1.3 var(--body); margin: 22px 0 8px; }
+.zd-note { font-size: 13px; line-height: 1.5; color: var(--muted); margin-top: 8px; }
+.zd-mae .row { display: grid; grid-template-columns: minmax(0, 1fr) 54px; gap: 2px 8px; align-items: center; padding: 3px 0; font-size: 12.5px; }
+.zd-mae .nm { color: var(--ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.zd-mae .v { font: 400 12px/1 var(--mono); color: var(--muted); text-align: right; font-variant-numeric: tabular-nums; }
+.zd-mae .tr { grid-column: 1 / -1; height: 5px; background: #eef0f3; border-radius: 3px; }
+.zd-mae .fl { display: block; height: 100%; border-radius: 3px; background: #9aa3ad; }
+.zd-mae .row.on .nm { font-weight: 600; } .zd-mae .row.on .fl { background: var(--navy); }
+.zd-mae .row.sz .fl { background: #D55E00; }
+#zd-gen[disabled] { opacity: .45; cursor: default; filter: none; }
+@media (max-width: 860px) { .zd-main { grid-template-columns: minmax(0, 1fr); } }
 @media (max-width: 760px) { .sz-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px 20px; } .sz-two { grid-template-columns: minmax(0, 1fr); } }
 @media (prefers-reduced-motion: reduce) { .sz-tip { transition: none; } }
 </style>
@@ -251,7 +283,8 @@ footer.site nav { gap: 4px 18px; font-size: 13.5px; }
   <h1>Sonny-Zoom</h1>
   <p class="lead">Lightweight generative downscaling of coarse AI weather forecasts: 2-km radar reflectivity, temperature and wind over Taiwan from the 1.5° state of the Sonny forecast model.</p>
   <div class="sz-btns">
-    <a class="sz-btn" href="https://github.com/a4glabs/sonny-zoom" target="_blank" rel="noopener">Code on GitHub</a>
+    <a class="sz-btn" href="#explore">Try the explorer</a>
+    <a class="sz-btn ghost" href="https://github.com/a4glabs/sonny-zoom" target="_blank" rel="noopener">Code on GitHub</a>
     <a class="sz-btn ghost" href="models.html#sonny">The Sonny forecast model</a>
   </div>
   <p class="by">Minjong Cheon · 2026</p>
@@ -262,6 +295,40 @@ footer.site nav { gap: 4px 18px; font-size: 13.5px; }
   <div><b>15 GPU h</b><span>to train both stages on one A40, against 21,504 for CorrDiff</span></div>
   <div><b>&lt; 1.2%</b><span>change in error when the 25-km input is replaced by the 1.5° state</span></div>
   <div><b>12–46%</b><span>lower error than the interpolated Sonny forecast, 1 to 5 days ahead</span></div>
+</section>
+
+<section id="explore">
+  <h2>Explore</h2>
+  <h3>Compare, read values, and watch a member being generated</h3>
+  <p class="body" style="max-width:760px">Pick a case of 2021 and a variable, choose what to show on each side, and drag across the map to swipe
+    between them. <b>Generate a member</b> runs the 20 Euler steps of the generative stage, from the deterministic mean plus noise
+    to a member, as the model computed them. The last case downscales real Sonny forecasts made 1, 3 and 5 days ahead.</p>
+  <div class="zd-row" role="group" aria-label="Case" id="zd-cases"></div>
+  <div class="zd-row" role="group" aria-label="Variable" id="zd-vars"></div>
+  <div class="zd-main">
+    <div class="zd-mapcol">
+      <div class="zd-sels">
+        <label>Left <select id="zd-selL"></select></label>
+        <label>Right <select id="zd-selR"></select></label>
+      </div>
+      <div class="zd-map">
+        <canvas id="zd-cv" width="448" height="448" aria-label="Map of the selected field over Taiwan; drag to swipe between the left and right layers"></canvas>
+        <span class="zd-tag l" id="zd-tagL"></span><span class="zd-tag r" id="zd-tagR"></span>
+        <span class="zd-step" id="zd-step" hidden></span>
+        <div class="zd-load" id="zd-load">Loading…</div>
+      </div>
+      <input type="range" id="zd-split" min="0" max="100" value="50" aria-label="Swipe position">
+      <div class="zd-legend"><span id="zd-lo"></span><div class="zd-ramp" id="zd-ramp"></div><span id="zd-hi"></span></div>
+      <div class="zd-probe" id="zd-probe"><span>Move the pointer over the map to read values.</span></div>
+    </div>
+    <aside class="zd-side">
+      <button type="button" class="sz-btn" id="zd-gen">Generate a member</button>
+      <p class="zd-note" id="zd-gennote">Euler steps of the rectified flow, from noise around the deterministic mean to member 1.</p>
+      <h4 id="zd-maeT">Error against the CWA analysis</h4>
+      <div class="zd-mae" id="zd-mae"></div>
+      <p class="zd-note" id="zd-maeN"></p>
+    </aside>
+  </div>
 </section>
 
 <section>
@@ -455,6 +522,187 @@ python scripts/eval_tw.py --name RD-M --split test --members 32</pre>
   draw();
   let w0 = window.innerWidth, timer;
   window.addEventListener("resize", () => { clearTimeout(timer); timer = setTimeout(() => { if (Math.abs(window.innerWidth - w0) > 4) { w0 = window.innerWidth; draw(); } }, 120); });
+})();
+</script>
+
+<script>
+/* Explorer: 8-bit sprites of src/site/sonnyzoom/demo (scripts/export_sonnyzoom_demo.py), swipe comparison, probe, flow animation. */
+(() => {
+  const BASE = "sonnyzoom/demo/";
+  const RAMPS = {
+    refl: ["#ffffff", "#cdeffd", "#6fc6f2", "#2b8fd8", "#29b34a", "#f2e21b", "#f39c12", "#e2321b", "#b3127a", "#6a0d83"],
+    t2m: ["#313695", "#4575b4", "#74add1", "#abd9e9", "#e0f3f8", "#ffffbf", "#fee090", "#fdae61", "#f46d43", "#d73027", "#a50026"],
+    wind: ["#ffffff", "#c6e9f2", "#7fcdbb", "#41b6c4", "#1d91c0", "#225ea8", "#5c3c97", "#8c1a6a", "#c6164b", "#f05a28"]
+  };
+  const $ = (id) => document.getElementById(id);
+  const cv = $("zd-cv"), ctx = cv.getContext("2d");
+  let D, N, land, st = { c: 0, v: null, L: null, R: null, split: 0.5, frame: null }, lay = {}, cache = {}, luts = {}, anim = null;
+  const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+  function hex(h) { return [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16)); }
+  function lut(v) {
+    if (luts[v]) return luts[v];
+    const s = RAMPS[v].map(hex), o = new Uint8Array(768);
+    for (let i = 0; i < 256; i++) {
+      const t = i / 255 * (s.length - 1), j = Math.min(Math.floor(t), s.length - 2), f = t - j;
+      for (let k = 0; k < 3; k++) o[i * 3 + k] = Math.round(s[j][k] * (1 - f) + s[j + 1][k] * f);
+    }
+    return (luts[v] = o);
+  }
+  function sprite(name) {                                   // -> array of Uint8Array(N*N), one per stacked layer
+    if (cache[name]) return cache[name];
+    return (cache[name] = new Promise((ok, bad) => {
+      const im = new Image();
+      im.onload = () => {
+        const c = document.createElement("canvas"); c.width = im.width; c.height = im.height;
+        const g = c.getContext("2d", { willReadFrequently: true }); g.drawImage(im, 0, 0);
+        const px = g.getImageData(0, 0, im.width, im.height).data, n = im.height / N, out = [];
+        for (let l = 0; l < n; l++) { const a = new Uint8Array(N * N); for (let p = 0; p < N * N; p++) a[p] = px[(l * N * N + p) * 4]; out.push(a); }
+        ok(out);
+      };
+      im.onerror = bad; im.src = BASE + name;
+    }));
+  }
+  const C = () => D.cases[st.c];
+  const idx = (k) => C().layers.findIndex((l) => l.k === k);
+  function paint(a) {                                      // 8-bit field -> N x N canvas with colours
+    const o = document.createElement("canvas"); o.width = N; o.height = N;
+    const g = o.getContext("2d"), img = g.createImageData(N, N), px = img.data, L = lut(st.v);
+    for (let p = 0; p < N * N; p++) { const q = a[p] * 3, j = p * 4; px[j] = L[q]; px[j + 1] = L[q + 1]; px[j + 2] = L[q + 2]; px[j + 3] = 255; }
+    g.putImageData(img, 0, 0); return o;
+  }
+  let coastPath = null;
+  function coast() {
+    if (!coastPath) {
+      coastPath = new Path2D();
+      for (let i = 0; i < N; i++) for (let j = 0; j < N; j++) {
+        const v = land[i * N + j];
+        if (j + 1 < N && land[i * N + j + 1] !== v) { coastPath.moveTo(j + 1, i); coastPath.lineTo(j + 1, i + 1); }
+        if (i + 1 < N && land[(i + 1) * N + j] !== v) { coastPath.moveTo(j, i + 1); coastPath.lineTo(j + 1, i + 1); }
+      }
+    }
+    const s = cv.width / N;
+    ctx.save(); ctx.scale(s, s); ctx.strokeStyle = "rgba(20, 24, 31, .55)"; ctx.lineWidth = 1.1 / s * Math.max(1, cv.width / 640); ctx.stroke(coastPath); ctx.restore();
+  }
+  function size() {
+    const w = Math.round(cv.clientWidth * Math.min(2, window.devicePixelRatio || 1));
+    if (w > 0 && cv.width !== w) { cv.width = w; cv.height = w; }
+  }
+  function draw() {
+    if (!lay.L || !lay.R) return;
+    size();
+    const W = cv.width, x = Math.round(st.split * W);
+    ctx.imageSmoothingEnabled = false;
+    ctx.clearRect(0, 0, W, W);
+    ctx.drawImage(lay.L, 0, 0, W, W);
+    ctx.save(); ctx.beginPath(); ctx.rect(x, 0, W - x, W); ctx.clip(); ctx.drawImage(st.frame !== null ? lay.F : lay.R, 0, 0, W, W); ctx.restore();
+    coast();
+    ctx.fillStyle = "#fff"; ctx.fillRect(x - 1, 0, 2, W);
+    ctx.strokeStyle = "rgba(0,0,0,.4)"; ctx.lineWidth = 1; ctx.strokeRect(x - 1.5, 0.5, 3, W - 1);
+  }
+  const lab = (k) => C().layers[idx(k)].label;
+  const fmt = (v) => Math.abs(v) >= 100 ? v.toFixed(1) : v.toFixed(2);
+  async function rebuild() {
+    stop();
+    const c = C(), name = `${c.id}_${st.v}.webp`;
+    $("zd-load").hidden = false;
+    let s; try { s = await sprite(name); } catch (e) { $("zd-load").textContent = "The data could not be loaded."; return; }
+    if (C() !== c || `${c.id}_${st.v}.webp` !== name) return;
+    lay.data = s; lay.L = paint(s[idx(st.L)]); lay.R = paint(s[idx(st.R)]);
+    $("zd-probe").innerHTML = "<span>Move the pointer over the map to read values.</span>";
+    $("zd-load").hidden = true;
+    $("zd-tagL").textContent = lab(st.L); $("zd-tagR").textContent = lab(st.R);
+    const V = c.vars[st.v], u = D.vars[st.v].unit;
+    $("zd-lo").textContent = `${V.lo} ${u}`; $("zd-hi").textContent = `${V.hi} ${u}`;
+    $("zd-ramp").style.background = `linear-gradient(90deg,${RAMPS[st.v].join(",")})`;
+    $("zd-gen").disabled = !c.flow;
+    $("zd-gennote").textContent = c.flow ? "Euler steps of the rectified flow, from noise around the deterministic mean to member 1."
+                                         : "The forecast case shows the deterministic stage only.";
+    mae(); draw();
+  }
+  function mae() {
+    const c = C(), V = c.vars[st.v], ks = c.layers.map((l) => l.k).filter((k) => k in V.mae), mx = Math.max(...ks.map((k) => V.mae[k]));
+    $("zd-mae").innerHTML = ks.map((k) => {
+      const on = k === st.L || k === st.R, sz = !/^(base|era5_bil|sb)/.test(k);
+      return `<div class="row${on ? " on" : ""}${sz && !on ? " sz" : ""}"><span class="nm">${lab(k)}</span><span class="v">${V.mae[k].toFixed(2)}</span>` +
+        `<span class="tr"><span class="fl" style="width:${(V.mae[k] / mx * 100).toFixed(1)}%"></span></span></div>`;
+    }).join("");
+    $("zd-maeT").textContent = `Mean absolute error (${D.vars[st.v].unit})`;
+    $("zd-maeN").textContent = `${D.vars[st.v].label} against the CWA analysis over the whole map, ${c.time}. Lower is better.` +
+      (st.v === "refl" ? " ERA5 and Sonny have no reflectivity, so interpolated inputs are not scored." : "");
+  }
+  function buttons() {
+    const cs = $("zd-cases"), vs = $("zd-vars"); cs.innerHTML = ""; vs.innerHTML = "";
+    D.cases.forEach((c, i) => {
+      const b = document.createElement("button"); b.type = "button"; b.textContent = c.name; b.title = `${c.desc}, ${c.time}`;
+      b.setAttribute("aria-pressed", i === st.c);
+      b.onclick = () => { st.c = i; st.v = c.default_var; defaults(); buttons(); selects(); $("zd-gen").textContent = "Generate a member"; rebuild(); };
+      cs.appendChild(b);
+    });
+    Object.keys(D.vars).forEach((k) => {
+      const b = document.createElement("button"); b.type = "button"; b.textContent = D.vars[k].label; b.setAttribute("aria-pressed", k === st.v);
+      b.onclick = () => { st.v = k; buttons(); rebuild(); };
+      vs.appendChild(b);
+    });
+  }
+  function defaults() { const ch = C().kind === "chain"; st.L = ch ? "sb3" : "base25"; st.R = ch ? "sd3" : "m0"; }
+  function selects() {
+    ["L", "R"].forEach((s) => {
+      const el = $("zd-sel" + s);
+      el.innerHTML = C().layers.map((l) => `<option value="${l.k}">${l.label}</option>`).join("");
+      el.value = st[s];
+      el.onchange = () => { st[s] = el.value; rebuild(); };
+    });
+  }
+  function setSplit(f) { st.split = Math.max(0, Math.min(1, f)); $("zd-split").value = Math.round(st.split * 100); draw(); }
+  function probe(e) {
+    if (!lay.data) return;
+    const r = cv.getBoundingClientRect(), fx = (e.clientX - r.left) / r.width, fy = (e.clientY - r.top) / r.height;
+    if (fx < 0 || fx >= 1 || fy < 0 || fy >= 1) return;
+    const i = Math.min(N - 1, Math.floor(fy * N)), j = Math.min(N - 1, Math.floor(fx * N)), p = i * N + j;
+    const G = D.grid, a = G.idx, bi = Math.min(a.length - 2, a.findIndex((v, n) => a[n + 1] >= i)), bj = Math.min(a.length - 2, a.findIndex((v, n) => a[n + 1] >= j));
+    const ti = (i - a[bi]) / (a[bi + 1] - a[bi]), tj = (j - a[bj]) / (a[bj + 1] - a[bj]);
+    const bil = (M) => M[bi][bj] * (1 - ti) * (1 - tj) + M[bi][bj + 1] * (1 - ti) * tj + M[bi + 1][bj] * ti * (1 - tj) + M[bi + 1][bj + 1] * ti * tj;
+    const la = bil(G.lat), lo = bil(G.lon), V = C().vars[st.v], u = D.vars[st.v].unit;
+    const val = (k) => V.lo + lay.data[idx(k)][p] / 255 * (V.hi - V.lo);
+    const ks = [st.L, st.R, "truth"].filter((k, n, A) => A.indexOf(k) === n);
+    $("zd-probe").innerHTML = `<span>${la.toFixed(2)}°N ${lo.toFixed(2)}°E${land[p] ? "" : " (sea)"}</span>` +
+      ks.map((k) => `<span>${lab(k)} <b>${fmt(val(k))} ${u}</b></span>`).join("");
+  }
+  function stop() { if (anim) cancelAnimationFrame(anim); anim = null; st.frame = null; $("zd-step").hidden = true; }
+  async function generate() {
+    const c = C(); if (!c.flow) return;
+    stop();
+    $("zd-gen").disabled = true; $("zd-load").hidden = false;
+    let F; try { F = await sprite(`${c.id}_${st.v}_flow.webp`); } catch (e) { $("zd-load").textContent = "The data could not be loaded."; return; }
+    $("zd-load").hidden = true;
+    if (st.R !== "m0") { st.R = "m0"; $("zd-selR").value = "m0"; await rebuild(); }
+    if (st.split > 0.6) setSplit(0.5);
+    const frames = F.map(paint), steps = frames.length - 1, dur = reduce ? 0 : 3200, hold = reduce ? 0 : 500, t0 = performance.now();
+    const tick = (now) => {
+      const e = now - t0 - hold, k = dur ? Math.max(0, Math.min(steps, Math.floor(e / dur * (steps + 1)))) : steps;
+      st.frame = k; lay.F = frames[k]; $("zd-step").hidden = false; $("zd-step").textContent = `Euler step ${k} / ${steps}`; draw();
+      if (k < steps) anim = requestAnimationFrame(tick);
+      else { anim = null; setTimeout(() => { if (!anim) { st.frame = null; $("zd-step").textContent = "Member 1"; draw(); } }, 700); $("zd-gen").disabled = false; $("zd-gen").textContent = "Generate again"; }
+    };
+    anim = requestAnimationFrame(tick);
+  }
+  let drag = false;
+  const pos = (e) => { const r = cv.getBoundingClientRect(); setSplit((e.clientX - r.left) / r.width); };
+  cv.addEventListener("pointerdown", (e) => { drag = true; cv.setPointerCapture(e.pointerId); pos(e); probe(e); });
+  cv.addEventListener("pointermove", (e) => { if (drag) pos(e); probe(e); });
+  cv.addEventListener("pointerup", () => { drag = false; });
+  cv.addEventListener("pointercancel", () => { drag = false; });
+  $("zd-split").addEventListener("input", (e) => setSplit(e.target.value / 100));
+  $("zd-gen").addEventListener("click", generate);
+  let rt; window.addEventListener("resize", () => { clearTimeout(rt); rt = setTimeout(draw, 120); });
+
+  fetch(BASE + "index.json").then((r) => r.json()).then((d) => {
+    D = d; N = d.n;
+    const bits = atob(d.land); land = new Uint8Array(N * N);
+    for (let p = 0; p < N * N; p++) land[p] = (bits.charCodeAt(p >> 3) >> (7 - (p & 7))) & 1;
+    st.v = d.cases[0].default_var; defaults(); buttons(); selects(); rebuild();
+  }).catch(() => { $("zd-load").textContent = "The data could not be loaded."; });
 })();
 </script>
 </main>
