@@ -253,10 +253,11 @@ footer.site nav { gap: 4px 18px; font-size: 13.5px; }
   <div class="mj-install">
     <code id="mj-pip">pip install mjboost</code>
     <button class="mj-btn ghost" id="mj-copy" type="button">Copy</button>
-    <a class="mj-btn" href="https://colab.research.google.com/github/a4glabs/a4glabs.github.io/blob/main/mjboost/mjboost_colab_demo.ipynb" target="_blank" rel="noopener">Open the Colab demo</a>
+    <a class="mj-btn" href="https://colab.research.google.com/github/a4glabs/a4glabs.github.io/blob/main/mjboost/mjboost_iris.ipynb" target="_blank" rel="noopener">Try it on iris in Colab</a>
+    <a class="mj-btn ghost" href="https://colab.research.google.com/github/a4glabs/a4glabs.github.io/blob/main/mjboost/mjboost_colab_demo.ipynb" target="_blank" rel="noopener">Longer demo</a>
     <a class="mj-btn ghost" href="https://pypi.org/project/mjboost/" target="_blank" rel="noopener">PyPI</a>
   </div>
-  <p class="by">Minjong Cheon, Hanseon Joo, Eunji Lee · 2026</p>
+  <p class="by">Minjong Cheon, Hanseon Joo, Eunji Lee · 2026 · Version 0.4.0, C++ core on Linux and Colab, no GPU needed. The notebooks are in Korean.</p>
 </section>
 
 <section class="mj-stats" aria-label="Results">
@@ -334,11 +335,17 @@ footer.site nav { gap: 4px 18px; font-size: 13.5px; }
 <section>
   <h2>Use it</h2>
   <h3>A scikit-learn estimator</h3>
+  <p class="body" style="max-width:760px;margin-bottom:14px">Fits like any scikit-learn or LightGBM model. <code>selection="fast"</code> gives a first model quickly;
+    without it, the default setting of the paper chooses the model by cross-validation inside the training data.</p>
 <pre><span class="c"># pip install mjboost</span>
 from mjboost import MJBoostRegressor, MJBoostClassifier
 
 model = MJBoostRegressor().fit(X_train, y_train)    <span class="c"># pandas DataFrame: categories and NaN as they are</span>
 pred = model.predict(X_test)
+
+quick = MJBoostRegressor(selection="fast", n_jobs=-1).fit(X_train, y_train)    <span class="c"># every CPU core</span>
+quick.feature_importances_
+quick.save_model("model.mjb")                       <span class="c"># mjboost.load_model("model.mjb")</span>
 
 ex = model.explain()                                <span class="c"># exact functional ANOVA</span>
 ex.shares(X_test)                                   <span class="c"># variance of main / pair / higher-order parts</span>
