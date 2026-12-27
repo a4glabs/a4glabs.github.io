@@ -142,7 +142,7 @@ a { color: var(--copper); }
 <canvas id="warp" class="bg" aria-hidden="true"></canvas>
 <canvas id="gl" class="bg" aria-label="Globe of Rescene-ESM output"></canvas>
 <canvas id="soft" class="bg" aria-label="Globe of Rescene-ESM output" hidden></canvas>
-<div id="nogl">Graphics acceleration is off in this browser, so the planet is drawn in software at lower resolution.</div>
+<div id="nogl">Graphics acceleration is off in this browser. The page works without it and is smoother with it on.</div>
 
 <div id="tags" aria-hidden="true"></div>
 <button id="about" class="ico" type="button" aria-label="About this page">i</button>
@@ -939,7 +939,7 @@ function startRender(R) {
   function frame(now) {
     const dt = S.fixedDt || Math.min(Math.max(now - last, 0) / 1000, .1); last = now;   // fixedDt: for tests on slow renderers
     S.frameMs = mix(S.frameMs, dt * 1000, .05);
-    if (++nFrames > 90 && S.frameMs > 34 && S.dprCap > 1) { S.dprCap = Math.max(1, S.dprCap - .5); nFrames = 0; resize(); }
+    if (gl && ++nFrames > 90 && S.frameMs > 34 && S.dprCap > 1) { S.dprCap = Math.max(1, S.dprCap - .5); nFrames = 0; resize(); }
 
     const vh = S.H, rT = $("tropics").getBoundingClientRect(), rF = $("future").getBoundingClientRect(), rM = $("mill").getBoundingClientRect(), rC = { top: rM.bottom };
     const narrow = S.W <= 900;
@@ -1034,7 +1034,7 @@ function startRender(R) {
 
     /* streaks: painted in longitude and latitude, fading, then laid over the planet */
     const heroWind = toF < .95 && morph < .7 && !REDUCED;
-    if (heroWind && !gl) { updateTrails(dt); swTrails(dt); }
+    if (!gl) { SW.wind = heroWind; SW.wdt += dt; }
     else if (heroWind) {
       updateTrails(dt);
       const next = 1 - TR.cur;
@@ -1288,269 +1288,393 @@ function bindUI() {
 }
 
 /* ---- the planet on the CPU, for browsers without WebGL ----
-   The same fields, colors and camera as the shader above, at lower resolution: the globe is ray-cast into a small image
-   and scaled up, the tropical band is drawn flat, and the two cross-fade where the WebGL globe unrolls. */
-const SW = { cv: null, x: null, d: null, B: 320, ms: 16, bandMax: 150000, bms: 10, TW: 1024, TH: 512, tr: null,
-  off: null, offX: null, img: null, g: null, band: null, bandX: null, bandImg: null, bg: null, sm: new Float32Array(NYB * NX) };
-const sstep = (a, b, v) => { const t = sat((v - a) / (b - a)); return t * t * (3 - 2 * t); };
-const LV = (() => { const n = Math.hypot(.55, .42, .72); return [-.55 / n, .42 / n, .72 / n]; })();
-const HV = (() => { const z = LV[2] + 1, n = Math.hypot(LV[0], LV[1], z); return [LV[0] / n, LV[1] / n, z / n]; })();
-const BLI = new Int32Array(4), BLW = new Float64Array(4);
-function blSet(W, H, x, y) {                                     // bilinear taps for texel coordinates (x, y): centers on integers, wrap in x, clamp in y
-  x -= W * Math.floor(x / W); y = y < 0 ? 0 : y > H - 1 ? H - 1 : y;
-  const i0 = Math.min(x | 0, W - 1), j0 = Math.min(y | 0, H - 2), a = x - i0, b = y - j0, i1 = i0 + 1 >= W ? 0 : i0 + 1, r = j0 * W;
-  BLI[0] = r + i0; BLI[1] = r + i1; BLI[2] = r + W + i0; BLI[3] = r + W + i1;
-  BLW[0] = (1 - a) * (1 - b); BLW[1] = a * (1 - b); BLW[2] = (1 - a) * b; BLW[3] = a * b;
-}
-const tap = (A, off, st) => A[off + st * BLI[0]] * BLW[0] + A[off + st * BLI[1]] * BLW[1] + A[off + st * BLI[2]] * BLW[2] + A[off + st * BLI[3]] * BLW[3];
-function t4(A, off, st, W, i0, i1, a, j0, b) {                    // the same with taps given by column and row
-  const r0 = j0 * W, r1 = r0 + W;
-  return (A[off + st * (r0 + i0)] * (1 - a) + A[off + st * (r0 + i1)] * a) * (1 - b) + (A[off + st * (r1 + i0)] * (1 - a) + A[off + st * (r1 + i1)] * a) * b;
-}
-function contourAt(v, step, w, fw) {                             // the shader's contour(), with fwidth from neighboring pixels
-  const x = v / step, d = Math.abs(x - .5 - Math.floor(x - .5) - .5) / Math.max(fw / step, 1e-4);
-  return 1 - sstep(0, w, d);
-}
-const RC = [0, 0, 0];
-function ramp3(v) {
-  const r = v >= 0 ? RAMP_P : RAMP_N, t = sat(Math.abs(v)) * 4, i = Math.min(t | 0, 3), f = t - i, a = r[i], b = r[i + 1];
-  RC[0] = a[0] + (b[0] - a[0]) * f; RC[1] = a[1] + (b[1] - a[1]) * f; RC[2] = a[2] + (b[2] - a[2]) * f;
-  return RC;
-}
-const TRC = [[.30, .55, .80], [.82, .92, 1], [1, .72, .34], [1, .30, .16]];
-const POW26 = new Float32Array(1025), POW23 = new Float32Array(1025);   // pop^2.6 and pop^2.3, looked up
-for (let k = 0; k <= 1024; k++) { POW26[k] = Math.pow(k / 1024, 2.6); POW23[k] = Math.pow(k / 1024, 2.3); }
-function swInit(d) {
-  SW.d = d;
-  canvas.hidden = true; SW.cv = $("soft"); SW.cv.hidden = false; SW.x = SW.cv.getContext("2d");
-  SW.tr = new Float32Array(SW.TW * SW.TH * 3);
-  SW.off = document.createElement("canvas"); SW.offX = SW.off.getContext("2d");
-  SW.band = document.createElement("canvas"); SW.bandX = SW.band.getContext("2d");
-}
-function swTrails(dt) {                                          // the streak buffer in longitude and latitude, fading as in FS_FADE
-  const T = SW.tr, W = SW.TW, H = SW.TH, f = Math.exp(-dt / .75), sub = 1.2 / 255, K = .5;
-  for (let i = 0; i < T.length; i++) { const v = Math.min(T[i], 1) * f - sub; T[i] = v > 0 ? v : 0; }
-  for (let s = 0; s < N_W; s++) {
-    const o = s * 8, a0 = trailBuf[o + 2], a1 = trailBuf[o + 6];
-    if (a0 < .004 && a1 < .004) continue;
-    const v = trailBuf[o + 3], seg = v < .35 ? 0 : v < .7 ? 1 : 2, t0 = seg === 0 ? v / .35 : seg === 1 ? (v - .35) / .35 : (v - .7) / .3;
-    const A = TRC[seg], Bc = TRC[seg + 1], cr = mix(A[0], Bc[0], t0), cg = mix(A[1], Bc[1], t0), cb = mix(A[2], Bc[2], t0);
-    const x0 = (trailBuf[o] - LON_C + 180) / 360 * W, y0 = (trailBuf[o + 1] + 90) / 180 * H;
-    const x1 = (trailBuf[o + 4] - LON_C + 180) / 360 * W, y1 = (trailBuf[o + 5] + 90) / 180 * H;
-    const n = Math.max(1, Math.ceil(Math.max(Math.abs(x1 - x0), Math.abs(y1 - y0))));
-    for (let k = 0; k < n; k++) {
-      const t = k / n, yi = Math.round(y0 + (y1 - y0) * t);
-      if (yi < 0 || yi >= H) continue;
-      const xi = ((Math.round(x0 + (x1 - x0) * t) % W) + W) % W, p = 3 * (yi * W + xi), al = (a0 + (a1 - a0) * t) * K;
-      T[p] += cr * al; T[p + 1] += cg * al; T[p + 2] += cb * al;
+   The fields, colors and camera of the shader above. The fields are smooth (1.5 deg), so their colors are found on a coarse
+   screen mesh and interpolated; what has to be sharp (coast, limb, isobars, wind streaks, city lights) is drawn at every
+   pixel. Web workers each render one strip. softKernel() is self-contained: a worker is built from its source text. */
+function softKernel(cfg) {
+  const { LON_C, WAVE_MAX, RAMP_P, RAMP_N, NX, NYB } = cfg, D2 = cfg.data, CW = 2048, CH = 1024, Q = 4;
+  const sat = (x) => x < 0 ? 0 : x > 1 ? 1 : x, mix = (a, b, t) => a + (b - a) * t;
+  const sstep = (a, b, v) => { const t = sat((v - a) / (b - a)); return t * t * (3 - 2 * t); };
+  const norm = (v) => { const n = Math.hypot(v[0], v[1], v[2]); return v.map((x) => x / n); };
+  const LV = norm([-.55, .42, .72]), HV = norm([LV[0], LV[1], LV[2] + 1]);
+  const POW26 = new Float32Array(256), POW23 = new Float32Array(256), RIM = new Float32Array(1025);
+  for (let k = 0; k < 256; k++) { POW26[k] = Math.pow(k / 255, 2.6); POW23[k] = Math.pow(k / 255, 2.3); }
+  for (let k = 0; k <= 1024; k++) RIM[k] = Math.pow(1 - k / 1024, 3.2) * .62;
+  const RC = [0, 0, 0];
+  function ramp3(v) {
+    const r = v >= 0 ? RAMP_P : RAMP_N, t = sat(Math.abs(v)) * 4, i = Math.min(t | 0, 3), f = t - i, a = r[i], b = r[i + 1];
+    RC[0] = a[0] + (b[0] - a[0]) * f; RC[1] = a[1] + (b[1] - a[1]) * f; RC[2] = a[2] + (b[2] - a[2]) * f;
+  }
+  function contourAt(v, step, w, fw) {
+    const x = v / step + 63.5, fs = fw / step; let d = x - (x | 0) - .5; if (d < 0) d = -d; d /= fs > 1e-4 ? fs : 1e-4;
+    return d >= w ? 0 : 1 - sstep(0, w, d);
+  }
+  /* cubic B-spline taps, as cubicA() in the shader: wrap in x, clamp in y */
+  const I = new Int32Array(16), WT = new Float64Array(16), WX = new Float64Array(4), WY = new Float64Array(4);
+  function cset(W, H, x, y) {
+    x -= W * Math.floor(x / W);
+    const i = Math.floor(x), j = Math.floor(y), a = x - i, b = y - j, a2 = a * a, a3 = a2 * a, b2 = b * b, b3 = b2 * b;
+    WX[0] = (1 - 3 * a + 3 * a2 - a3) / 6; WX[1] = (4 - 6 * a2 + 3 * a3) / 6; WX[2] = (1 + 3 * a + 3 * a2 - 3 * a3) / 6; WX[3] = a3 / 6;
+    WY[0] = (1 - 3 * b + 3 * b2 - b3) / 6; WY[1] = (4 - 6 * b2 + 3 * b3) / 6; WY[2] = (1 + 3 * b + 3 * b2 - 3 * b3) / 6; WY[3] = b3 / 6;
+    for (let m = 0, k = 0; m < 4; m++) {
+      const jj = j - 1 + m, r = (jj < 0 ? 0 : jj >= H ? H - 1 : jj) * W;
+      for (let n = 0; n < 4; n++, k++) { I[k] = r + (i - 1 + n + W) % W; WT[k] = WX[n] * WY[m]; }
     }
   }
+  function tap(A, off, st) {
+    return A[off + st * I[0]] * WT[0] + A[off + st * I[1]] * WT[1] + A[off + st * I[2]] * WT[2] + A[off + st * I[3]] * WT[3] + A[off + st * I[4]] * WT[4] + A[off + st * I[5]] * WT[5] + A[off + st * I[6]] * WT[6] + A[off + st * I[7]] * WT[7]
+      + A[off + st * I[8]] * WT[8] + A[off + st * I[9]] * WT[9] + A[off + st * I[10]] * WT[10] + A[off + st * I[11]] * WT[11] + A[off + st * I[12]] * WT[12] + A[off + st * I[13]] * WT[13] + A[off + st * I[14]] * WT[14] + A[off + st * I[15]] * WT[15];
+  }
+
+  /* wind streaks: painted in the coast texture's longitude and latitude; a row fades when it is next needed */
+  const TR = new Float32Array(CW * CH * 3), rowT = new Float64Array(CH);
+  const TRC = [[.30, .55, .80], [.82, .92, 1], [1, .72, .34], [1, .30, .16]];
+  let nowT = 0;
+  function trails(seg, dt, r0, r1) {
+    nowT += dt;
+    for (let r = r0; r <= r1; r++) {
+      const el = nowT - rowT[r]; rowT[r] = nowT;
+      const o0 = r * CW * 3, o1 = o0 + CW * 3;
+      if (el > 4) { TR.fill(0, o0, o1); continue; }
+      const f = Math.exp(-el / .75), sub = el * .28;
+      for (let i = o0; i < o1; i++) { let v = TR[i]; if (v > 0) { if (v > 1) v = 1; v = v * f - sub * .02; TR[i] = v > 0 ? v : 0; } }
+    }
+    const kx = CW / 360, ky = CH / 180;
+    for (let o = 0; o < seg.length; o += 8) {
+      const a0 = seg[o + 2], a1 = seg[o + 6];
+      if (a0 < .004 && a1 < .004) continue;
+      const y0 = (seg[o + 1] + 90) * ky - .5, y1 = (seg[o + 5] + 90) * ky - .5;
+      if ((y0 < r0 && y1 < r0) || (y0 > r1 - 1 && y1 > r1 - 1)) continue;
+      const v = seg[o + 3], s = v < .35 ? 0 : v < .7 ? 1 : 2, t0 = s === 0 ? v / .35 : s === 1 ? (v - .35) / .35 : (v - .7) / .3;
+      const A = TRC[s], B = TRC[s + 1], cr = mix(A[0], B[0], t0), cg = mix(A[1], B[1], t0), cb = mix(A[2], B[2], t0);
+      const x0 = (seg[o] + 180) * kx - .5, x1 = (seg[o + 4] + 180) * kx - .5;
+      const n = Math.max(1, Math.ceil(Math.max(Math.abs(x1 - x0), Math.abs(y1 - y0)))), g = .8 * Math.max(.35, Math.min(1, Math.hypot(x1 - x0, y1 - y0) / n));
+      for (let k = 0; k < n; k++) {
+        const t = k / n, y = y0 + (y1 - y0) * t, j = Math.floor(y);
+        if (j < r0 || j + 1 > r1) continue;
+        const x = x0 + (x1 - x0) * t, i = Math.floor(x), fx = x - i, fy = y - j, al = (a0 + (a1 - a0) * t) * g;
+        const i0 = ((i % CW) + CW) % CW, i1 = i0 + 1 === CW ? 0 : i0 + 1;
+        for (let m = 0; m < 4; m++) {
+          const w = al * (m & 1 ? fx : 1 - fx) * (m & 2 ? fy : 1 - fy), p = 3 * ((j + (m >> 1)) * CW + (m & 1 ? i1 : i0));
+          TR[p] += cr * w; TR[p + 1] += cg * w; TR[p + 2] += cb * w;
+        }
+      }
+    }
+  }
+
+  /* the globe: rows J.y0 .. J.y1 of an image J.W wide whose pixel is J.sc CSS pixels */
+  const NC = 15;                                                 // sea rgb, land rgb, streak gain, lights rgb, glow rgb, isobar gain, pressure
+  let G = null, M = [new Float32Array(0), new Float32Array(0)], L = [null, null];
+  function geom(J) {                                             // where each pixel lands on the sphere at yaw 0; kept while the camera holds
+    const key = [J.W, J.y0, J.y1, J.X0, J.Y1, J.sc, J.cx, J.cy, J.R, J.D, J.fc, J.pitch].join();
+    if (G && G.key === key) return false;
+    const w = J.W, yb = Math.max(0, J.y0 - 1), h = J.y1 - yb, n = w * h, big = !G || G.lon.length < n;
+    const A = big ? { lon: new Float32Array(n), lat: new Float32Array(n), rim: new Float32Array(n), cov: new Float32Array(n), xa: new Int32Array(h), xb: new Int32Array(h) } : G;
+    if (A.xa.length < h) { A.xa = new Int32Array(h); A.xb = new Int32Array(h); }
+    const { cx, cy, R, D, fc, sc } = J, c2 = cx * cx + cy * cy + D * D - R * R, Lc = Math.sqrt(cx * cx + cy * cy + D * D);
+    const ax = cx / Lc, ay = cy / Lc, az = -D / Lc, alpha = Math.asin(R / Lc), cIn = Math.cos(Math.max(alpha - 2 * sc / fc, 0)), cOut = Math.cos(alpha + 2 * sc / fc);
+    const p = J.pitch * Math.PI / 180, cp = Math.cos(p), sp = Math.sin(p);
+    let v0 = CH, v1 = 0;
+    for (let y = 0, q = 0; y < h; y++) {
+      const dy = (J.Y1 - (yb + y + .5) * sc) / fc; let xa = w, xb = -1;
+      for (let x = 0; x < w; x++, q++) {
+        const dx = (J.X0 + (x + .5) * sc) / fc, dd = dx * dx + dy * dy + 1, cosT = (dx * ax + dy * ay - az) / Math.sqrt(dd);
+        const cov = cosT > cIn ? 1 : cosT < cOut ? 0 : sat((alpha - Math.acos(Math.min(1, cosT))) * fc * dd / sc + .5);
+        A.cov[q] = cov; if (cov <= 0) continue;
+        if (x < xa) xa = x; xb = x;
+        const b = -dx * cx - dy * cy - D, t = (-b - Math.sqrt(Math.max(b * b - dd * c2, 0))) / dd;
+        let nx = t * dx - cx, ny = t * dy - cy, nz = D - t; const nn = 1 / Math.sqrt(nx * nx + ny * ny + nz * nz); nx *= nn; ny *= nn; nz *= nn;
+        const wy = cp * ny + sp * nz, wz = -sp * ny + cp * nz, v = (Math.asin(wy > 1 ? 1 : wy < -1 ? -1 : wy) / Math.PI + .5) * CH - .5;
+        A.lon[q] = Math.atan2(nx, wz) * CW / (2 * Math.PI); A.lat[q] = v < 0 ? 0 : v > CH - 1.001 ? CH - 1.001 : v;
+        A.rim[q] = RIM[(sat(nz) * 1024) | 0];
+        if (v < v0) v0 = v; if (v > v1) v1 = v;
+      }
+      A.xa[y] = xa; A.xb[y] = xb;
+    }
+    G = A; G.key = key; G.yb = yb; G.h = h; G.v0 = Math.max(0, Math.floor(v0) - 6); G.v1 = Math.min(CH - 1, Math.ceil(v1) + 6);
+    return true;
+  }
+  function mesh(J, scen, i0, i1, nw, nh, yb) {                   // the colors of FS_GLOBE without what is drawn per pixel, land and sea apart
+    const A = M[scen], { cx, cy, R, D, fc, sc, hero, futW, milW } = J, c2 = cx * cx + cy * cy + D * D - R * R, N = 240 * 120;
+    const p = J.pitch * Math.PI / 180, cp = Math.cos(p), sp = Math.sin(p), dF = J.fut, kf = 1 - futW, km = 1 - milW;
+    for (let y = 0; y < nh; y++) for (let x = i0; x <= i1; x++) {
+      const o = NC * (y * nw + x), dx = (J.X0 + (x * Q + .5) * sc) / fc, dy = (J.Y1 - (yb + y * Q + .5) * sc) / fc, dd = dx * dx + dy * dy + 1;
+      const b = -dx * cx - dy * cy - D, t = (-b - Math.sqrt(Math.max(b * b - dd * c2, 0))) / dd;
+      let nx = t * dx - cx, ny = t * dy - cy, nz = D - t; const nn = 1 / Math.sqrt(nx * nx + ny * ny + nz * nz); nx *= nn; ny *= nn; nz *= nn;
+      const wy = cp * ny + sp * nz, wz = -sp * ny + cp * nz, lat = Math.asin(wy > 1 ? 1 : wy < -1 ? -1 : wy) * 57.29578, lon = Math.atan2(nx, wz) * 57.29578 + J.yaw;
+      const diff = sstep(-.12, .75, nx * LV[0] + ny * LV[1] + nz * LV[2]);
+      let sr = .012, sg = .032, sb = .062, lr = .05, lg = .066, lb = .086;
+      for (let k = 6; k < NC; k++) A[o + k] = 0;
+      cset(240, 120, lon / 1.5, (lat + 88.5) / 1.5);
+      if (hero > .002) {
+        const T = tap(D2.hero, 0, 4) / 255, ice = sstep(.12, .62, tap(D2.hero, 1, 4) / 255);
+        const rain = mix(tap(J.st, 0, 2), tap(J.st, 2 * N, 2), J.sT) / 255 * 12, cl = sstep(1.3, 5.2, rain) * J.stA, core = sstep(5.2, 10.5, rain) * J.stA * .92, s1 = sstep(.55, .82, T);
+        const S = [mix(.018, .02, s1), mix(.075, .20, s1), mix(.14, .27, s1)], sh = .16 + 1.05 * diff; let F;
+        if (T < .56) { const k = sstep(.3, .56, T); F = [mix(.25, .13, k), mix(.30, .21, k), mix(.38, .17, k)]; }
+        else { const k = sstep(.62, .84, T); F = [mix(.13, .33, k), mix(.21, .25, k), mix(.17, .15, k)]; }
+        const hv = nx * HV[0] + ny * HV[1] + nz * HV[2], spec = hv > .9 ? Math.pow(hv, 70) * .35 * (1 - cl) : 0;
+        for (const [C, w] of [[S, spec], [F, 0]]) {
+          C[0] = mix(mix(mix(C[0], .86, ice), .74, cl * .78), 1, core) * sh + .9 * w;
+          C[1] = mix(mix(mix(C[1], .93, ice), .82, cl * .78), .99, core) * sh + .84 * w;
+          C[2] = mix(mix(mix(C[2], .98, ice), .92, cl * .78), .96, core) * sh + .7 * w;
+        }
+        sr = mix(sr, S[0], hero); sg = mix(sg, S[1], hero); sb = mix(sb, S[2], hero);
+        lr = mix(lr, F[0], hero); lg = mix(lg, F[1], hero); lb = mix(lb, F[2], hero);
+        const kh = hero * kf * km, li = (1 - diff) * (1 - diff) * 1.5 * kh;
+        A[o + 6] = 1.25 * mix(.35, 1, diff) * kh; A[o + 7] = li; A[o + 8] = .72 * li; A[o + 9] = .42 * li;
+        A[o + 13] = .10 * J.stA * mix(.4, 1, diff) * kh; A[o + 14] = mix(tap(J.st, 1, 2), tap(J.st, 2 * N + 1, 2), J.sT) / 255 * 105 - 60;
+      }
+      const sh = .68 + .52 * diff;
+      if (futW > .002) {
+        const a = 8 * N * scen, f = (c) => mix(tap(dF, a + c, 4), tap(dF, a + 4 * N + c, 4), J.fT) / 255;
+        const v = mix(-5, 11, f(0)) / 4, k = sstep(.02, .16, Math.abs(v)) * .96, ic = sstep(.15, .7, f(1)), e = sstep(.05, 1, f(2)); ramp3(v);
+        sr = mix(sr, mix(mix(.016, RC[0], k), .84, ic) * sh, futW); sg = mix(sg, mix(mix(.05, RC[1], k), .93, ic) * sh, futW); sb = mix(sb, mix(mix(.09, RC[2], k), .99, ic) * sh, futW);
+        lr = mix(lr, mix(mix(.07, RC[0], k), .84, ic) * sh, futW); lg = mix(lg, mix(mix(.09, RC[1], k), .93, ic) * sh, futW); lb = mix(lb, mix(mix(.115, RC[2], k), .99, ic) * sh, futW);
+        const w = e * e * 2 * futW * km; A[o + 10] = w; A[o + 11] = mix(.66, .97, e) * w; A[o + 12] = mix(.28, .86, e) * w;
+      }
+      if (milW > .002) {
+        cset(120, 60, (lon + .75) / 3 - .5, (lat + 89.25) / 3 - .5);
+        const v = mix(-3, 3, mix(tap(J.mil, 0, 1), tap(J.mil, 7200, 1), J.mT) / 255) / 2, k = sstep(.03, .16, Math.abs(v)) * .97, ic = sstep(.2, .8, tap(D2.ice, 0, 1) / 255) * .34; ramp3(v);
+        sr = mix(sr, mix(mix(.016, RC[0], k), .84, ic) * sh, milW); sg = mix(sg, mix(mix(.05, RC[1], k), .93, ic) * sh, milW); sb = mix(sb, mix(mix(.09, RC[2], k), .99, ic) * sh, milW);
+        lr = mix(lr, mix(mix(.07, RC[0], k), .84, ic) * sh, milW); lg = mix(lg, mix(mix(.09, RC[1], k), .93, ic) * sh, milW); lb = mix(lb, mix(mix(.115, RC[2], k), .99, ic) * sh, milW);
+      }
+      A[o] = sr; A[o + 1] = sg; A[o + 2] = sb; A[o + 3] = lr; A[o + 4] = lg; A[o + 5] = lb;
+    }
+  }
+  function lerpRow(A, B, a0, n, f) { for (let k = 0; k < n; k++) { const a = A[a0 + k]; B[k] = a + (A[a0 + n + k] - a) * f; } }
+  function rowPx(y, w, out, px, o0, BA, BB, splitX, streak, glow, yaw, line, sdP, prP, coast, pop) {   // one row; written flat, for the compiler
+    const lonG = G.lon, latG = G.lat, rimG = G.rim, covG = G.cov, xa = G.xa[y], xb = G.xb[y], pa0 = y > 0 ? G.xa[y - 1] : w, pb0 = y > 0 ? G.xb[y - 1] : -1, iq = 1 / Q;
+    let sdL = 0, prL = 0, first = true;
+    for (let x = xa; x <= xb; x++) {
+      const q = y * w + x, mx = (x * iq) | 0, fx = x * iq - mx, m0 = NC * mx, m1 = m0 + NC, B = x >= splitX ? BB : BA;
+      let u = lonG[q] + yaw; if (u >= CW) u -= CW; if (u >= CW) u -= CW; if (u < 0) u += CW; if (u < 0) u += CW;
+      const v = latG[q]; let i0 = u | 0; if (i0 >= CW) i0 = CW - 1;
+      const vj = v | 0, a = u - i0, b = v - vj, i1 = i0 + 1 === CW ? 0 : i0 + 1, r0 = vj * CW, r1 = r0 + CW;
+      const w11 = a * b, w10 = a - w11, w01 = b - w11, w00 = 1 - a - b + w11, p00 = r0 + i0, p10 = r0 + i1, p01 = r1 + i0, p11 = r1 + i1;
+      const sd = (coast[p00] * w00 + coast[p10] * w10 + coast[p01] * w01 + coast[p11] * w11) * .015686275 - 2;
+      let dH = first ? .1 : sd - sdL, dV = x >= pa0 && x <= pb0 ? sd - sdP[x] : dH; if (dH < 0) dH = -dH; if (dV < 0) dV = -dV;
+      sdL = sd; sdP[x] = sd;
+      let pr = 0, pd = 0;
+      if (streak) { pr = B[m0 + 14] + (B[m1 + 14] - B[m0 + 14]) * fx; let e = pr - prL, f = pr - prP[x]; if (e < 0) e = -e; if (f < 0) f = -f; pd = e + f; prL = pr; prP[x] = pr; }
+      first = false;
+      if (!out) continue;
+      const aw = dH + dV > 1e-3 ? dH + dV : 1e-3; let land, r, g, bl;
+      if (sd <= -aw) land = 0; else if (sd >= aw) land = 1; else { const t = (sd + aw) / (2 * aw); land = t * t * (3 - 2 * t); }
+      if (land < 1) { r = B[m0] + (B[m1] - B[m0]) * fx; g = B[m0 + 1] + (B[m1 + 1] - B[m0 + 1]) * fx; bl = B[m0 + 2] + (B[m1 + 2] - B[m0 + 2]) * fx; } else { r = 0; g = 0; bl = 0; }
+      if (land > 0) {
+        const lr = B[m0 + 3] + (B[m1 + 3] - B[m0 + 3]) * fx, lg = B[m0 + 4] + (B[m1 + 4] - B[m0 + 4]) * fx, lb = B[m0 + 5] + (B[m1 + 5] - B[m0 + 5]) * fx;
+        r += (lr - r) * land; g += (lg - g) * land; bl += (lb - bl) * land;
+        if (streak || glow) {
+          let pu = (u + .5) * .703125 - .5; if (pu < 0) pu += 1440;
+          let pw = (v + .5) * .703125 - .5; if (pw < 0) pw = 0; else if (pw > 718.99) pw = 718.99;
+          const pi = pu | 0, pj = pw | 0, pa = pu - pi, pb = pw - pj, pk = pi + 1 >= 1440 ? 0 : pi + 1, pq = pj * 1440;
+          const pv = ((pop[pq + pi] * (1 - pa) + pop[pq + pk] * pa) * (1 - pb) + (pop[pq + 1440 + pi] * (1 - pa) + pop[pq + 1440 + pk] * pa) * pb + .5) | 0;
+          if (pv > 12) {
+            if (streak) { const e = POW26[pv] * land; r += e * (B[m0 + 7] + (B[m1 + 7] - B[m0 + 7]) * fx); g += e * (B[m0 + 8] + (B[m1 + 8] - B[m0 + 8]) * fx); bl += e * (B[m0 + 9] + (B[m1 + 9] - B[m0 + 9]) * fx); }
+            if (glow) { const e = POW23[pv] * land; r += e * (B[m0 + 10] + (B[m1 + 10] - B[m0 + 10]) * fx); g += e * (B[m0 + 11] + (B[m1 + 11] - B[m0 + 11]) * fx); bl += e * (B[m0 + 12] + (B[m1 + 12] - B[m0 + 12]) * fx); }
+          }
+        }
+      }
+      if (streak) {
+        const f = pr * .125 + 63.5; let d = f - (f | 0) - .5; if (d < 0) d = -d; const dl = .9 * pd * .125;
+        if (land < 1 && d < dl) { const t = d / dl, e = (1 - t * t * (3 - 2 * t)) * (1 - land) * (B[m0 + 13] + (B[m1 + 13] - B[m0 + 13]) * fx); r += .72 * e; g += .82 * e; bl += .92 * e; }
+        const k = B[m0 + 6] + (B[m1 + 6] - B[m0 + 6]) * fx, a3 = 3 * p00, b3 = 3 * p10, c3 = 3 * p01, d3 = 3 * p11;
+        let t0 = TR[a3] * w00 + TR[b3] * w10 + TR[c3] * w01 + TR[d3] * w11, t1 = TR[a3 + 1] * w00 + TR[b3 + 1] * w10 + TR[c3 + 1] * w01 + TR[d3 + 1] * w11, t2 = TR[a3 + 2] * w00 + TR[b3 + 2] * w10 + TR[c3 + 2] * w01 + TR[d3 + 2] * w11;
+        if (t0 > 1) t0 = 1; if (t1 > 1) t1 = 1; if (t2 > 1) t2 = 1;
+        r += t0 * k; g += t1 * k; bl += t2 * k;
+      }
+      const as = (sd < 0 ? -sd : sd) / (1.6 * aw); if (as < 1) { const e = (1 - as * as * (3 - 2 * as)) * line; r += .46 * e; g += .60 * e; bl += .70 * e; }
+      const rim = rimG[q], o = o0 + 4 * x;
+      px[o] = (r + .20 * rim) * 255; px[o + 1] = (g + .47 * rim) * 255; px[o + 2] = (bl + .72 * rim) * 255; px[o + 3] = covG[q] * 255;
+    }
+  }
+  function globe(J, buf) {
+    const fresh = geom(J), w = J.W, n = 4 * w * (J.y1 - J.y0);
+    let px = buf && buf.byteLength === n ? new Uint8ClampedArray(buf) : new Uint8ClampedArray(n);
+    if (fresh || J.clear) px.fill(0);
+    const nw = Math.ceil(w / Q) + 2, nh = Math.ceil(G.h / Q) + 2, size = NC * nw * nh, two = J.futW > .002;
+    if (M[0].length < size) { M = [new Float32Array(size), new Float32Array(size)]; }
+    if (!L[0] || L[0].length < NC * nw) L = [new Float32Array(NC * nw), new Float32Array(NC * nw)];
+    const splitX = two ? (J.split - J.X0) / J.sc : 1e9, sc0 = Math.min(nw - 1, Math.max(-1, Math.floor(splitX / Q) + 2));
+    if (sc0 >= 0) mesh(J, 0, 0, two ? sc0 : nw - 1, nw, nh, G.yb);
+    if (two) mesh(J, 1, Math.max(0, Math.floor(splitX / Q) - 1), nw - 1, nw, nh, G.yb);
+    const streak = J.hero * (1 - J.futW) * (1 - J.milW) > .002, glow = two;
+    if (J.seg) trails(J.seg, J.dt, G.v0, G.v1);
+    const sdP = new Float32Array(w), prP = new Float32Array(w), yaw = J.yaw / 360 * CW + CW / 2 - .5, coast = D2.coast, pop = D2.pop;
+    const line = (.26 + .26 * J.morph + .10 * J.futW + .14 * J.milW) * J.coastK;
+    for (let y = 0; y < G.h; y++) {
+      const out = G.yb + y >= J.y0, my = Math.floor(y / Q), fy = y / Q - my;
+      for (let s = 0; s < (two ? 2 : 1); s++) lerpRow(M[s], L[s], NC * nw * my, NC * nw, fy);
+      rowPx(y, w, out, px, 4 * (G.yb + y - J.y0) * w, L[0], two ? L[1] : L[0], splitX, streak, glow, yaw, line, sdP, prP, coast, pop);
+    }
+    return px.buffer;
+  }
+
+  /* the tropical band, flat, as the unrolled globe shows it: rows J.y0 .. J.y1 of a J.W x J.H image */
+  function bandPx(y, yb, J, BW, px, row, K, C, lat, al, a, edge, cj, cb, ci, ca, lonA, sdP, hP, eP, bw) {   // one row of the band; written flat, for the compiler
+    const { waveW, ensoW } = J, wave = waveW > .002, nino = ensoW > .002, coast = D2.coast, r0 = cj * CW, r1 = r0 + CW, iK = 1 / K, top = y === yb, ln = .26 + .26 * J.morph, o0 = 4 * (y - J.y0) * BW;
+    let sdL = 0, hL = 0, eL = 0;
+    for (let x = 0; x < BW; x++) {
+      const i0 = ci[x], i1 = i0 + 1 === CW ? 0 : i0 + 1, f = ca[x], mx = (x * iK) | 0, fx = x * iK - mx, m0 = C * mx, m1 = m0 + C;
+      const sd = ((coast[r0 + i0] * (1 - f) + coast[r0 + i1] * f) * (1 - cb) + (coast[r1 + i0] * (1 - f) + coast[r1 + i1] * f) * cb) * .015686275 - 2;
+      const hh = wave ? row[m0] + (row[m1] - row[m0]) * fx : 0, ee = nino ? row[m0 + 2] + (row[m1 + 2] - row[m0 + 2]) * fx : 0;
+      if (x === 0) { sdL = sd; hL = hh; eL = ee; } if (top) { sdP[x] = sd; hP[x] = hh; eP[x] = ee; }
+      let d1 = sd - sdL, d2 = sd - sdP[x], d3 = hh - hL, d4 = hh - hP[x], d5 = ee - eL, d6 = ee - eP[x];
+      if (d1 < 0) d1 = -d1; if (d2 < 0) d2 = -d2; if (d3 < 0) d3 = -d3; if (d4 < 0) d4 = -d4; if (d5 < 0) d5 = -d5; if (d6 < 0) d6 = -d6;
+      sdL = sd; hL = hh; eL = ee; sdP[x] = sd; hP[x] = hh; eP[x] = ee;
+      if (o0 < 0) continue;
+      const o = o0 + 4 * x; if (a <= 0) { px[o + 3] = 0; continue; }
+      const aw = d1 + d2 > 1e-3 ? d1 + d2 : 1e-3, hw = d3 + d4, ew = d5 + d6;
+      let land = 0, cl = 0; if (sd >= aw) land = 1; else if (sd > -aw) { const t = (sd + aw) / (2 * aw); land = t * t * (3 - 2 * t); }
+      const as = (sd < 0 ? -sd : sd) / (1.6 * aw); if (as < 1) cl = (1 - as * as * (3 - 2 * as)) * ln;
+      let r = .012 + .038 * land + .46 * cl, g = .032 + .034 * land + .60 * cl, b = .062 + .024 * land + .70 * cl;
+      if (al < 31 && land < 1) {
+        const seaM = sstep(.35, .65, row[m0 + 4] + (row[m1 + 4] - row[m0 + 4]) * fx) * (1 - land);
+        if (wave) {
+          const v = hh / WAVE_MAX, av = v < 0 ? -v : v, k = sstep(0, .07, av) * seaM * edge; ramp3(v);
+          const con = contourAt(hh, 3, 1.1, hw) * sstep(.05, .2, av) * .38 * seaM * edge, st = sstep(0, 1, row[m0 + 1] + (row[m1 + 1] - row[m0 + 1]) * fx) * .28 * edge;
+          r = mix(r, mix(r, RC[0], k) + .95 * con + .88 * st, waveW); g = mix(g, mix(g, RC[1], k) + .92 * con + .56 * st, waveW); b = mix(b, mix(b, RC[2], k) + .82 * con + .30 * st, waveW);
+        }
+        if (nino) {
+          const v = (row[m0 + 3] + (row[m1 + 3] - row[m0 + 3]) * fx) / 3, k = sstep(.02, .12, v < 0 ? -v : v) * (1 - land) * edge; ramp3(v);
+          const con = contourAt(ee, 10, 1.05, ew) * .5 * sstep(.2, .8, ee < 0 ? -ee : ee) * seaM * edge;
+          let bx = lonA[x] - 215; bx = (bx < 0 ? -bx : bx) - 25; if (al - 5 > bx) bx = al - 5; if (bx < 0) bx = -bx;
+          const kb = bx < 1.4 * bw ? (1 - sstep(0, 1.4 * bw, bx)) * .85 : 0;
+          r = mix(r, mix(mix(r, RC[0], k) + .95 * con, 1, kb), ensoW); g = mix(g, mix(mix(g, RC[1], k) + .97 * con, 1, kb), ensoW); b = mix(b, mix(mix(b, RC[2], k) + con, 1, kb), ensoW);
+        }
+      }
+      px[o] = r * 255; px[o + 1] = g * 255; px[o + 2] = b * 255; px[o + 3] = a * 255;
+    }
+  }
+  let cGrid = new Float32Array(0), cRow = [null, null];
+  function band(J, buf) {
+    const { W: BW, H: BH, q, waveW, ensoW, eT, tx, ty, h: oh, enso } = J, n = 4 * BW * (J.y1 - J.y0), kx = (J.le - J.lw) / J.rw, nB = NX * NYB;
+    const px = buf && buf.byteLength === n ? new Uint8ClampedArray(buf) : new Uint8ClampedArray(n), lonAt = (x) => J.lw + ((x + .5) / q - J.rl) * kx, latAt = (y) => 31 - (J.top + (y + .5) / q - J.rt) / J.rh * 62;
+    /* smooth fields on a coarse grid (cubic), then linear: height or thermocline, SST, stress, sea */
+    const K = Math.max(2, Math.round(6 * q / 2)), yb = Math.max(0, J.y0 - 1), nw = Math.ceil(BW / K) + 2, nh = Math.ceil((J.y1 - yb) / K) + 2, C = 5;
+    if (cGrid.length < C * nw * nh) cGrid = new Float32Array(C * nw * nh);
+    const sm = new Float32Array(nB); if (waveW > .002) for (let p = 0; p < nB; p++) sm[p] = Math.sqrt(tx[p] * tx[p] + ty[p] * ty[p]) / .1;
+    for (let y = 0; y < nh; y++) for (let x = 0; x < nw; x++) {
+      const o = C * (y * nw + x), lat = latAt(yb + y * K); cset(NX, NYB, lonAt(x * K) / 1.5, Math.min(Math.max((lat + 30) / 1.5, 0), NYB - 1));
+      cGrid[o + 4] = tap(D2.sea, 0, 1) / 255;
+      if (waveW > .002) { cGrid[o] = tap(oh, 0, 1); cGrid[o + 1] = tap(sm, 0, 1); }
+      if (ensoW > .002) { cGrid[o + 2] = mix(-60, 60, mix(tap(enso, 1, 4), tap(enso, 4 * nB + 1, 4), eT) / 255); cGrid[o + 3] = mix(-4, 4, mix(tap(enso, 0, 4), tap(enso, 4 * nB, 4), eT) / 255); }
+    }
+    const sdP = new Float32Array(BW), hP = new Float32Array(BW), eP = new Float32Array(BW), row = new Float32Array(C * nw);
+    const ci = new Int32Array(BW), ca = new Float32Array(BW), lonA = new Float32Array(BW);
+    for (let x = 0; x < BW; x++) { const lon = lonAt(x); lonA[x] = lon; let c = (lon + 180) / 360 * CW - .5; c -= CW * Math.floor(c / CW); ci[x] = Math.min(c | 0, CW - 1); ca[x] = c - ci[x]; }
+    const dLon = kx / q, dLat = 62 / J.rh / q, bw = dLon + dLat;
+    for (let y = yb; y < J.y1; y++) {
+      const lat = latAt(y), al = Math.abs(lat), a = sstep(32.5, 31, al), edge = sstep(30.5, 28.5, al), gy = (y - yb) / K, gj = Math.floor(gy), gb = gy - gj;
+      let cy = (lat + 90) / 180 * CH - .5; const cj = Math.min(cy | 0, CH - 2), cb = cy - cj;
+      lerpRow(cGrid, row, C * nw * gj, C * nw, gb);
+      bandPx(y, yb, J, BW, px, row, K, C, lat, al, a, edge, cj, cb, ci, ca, lonA, sdP, hP, eP, bw);
+    }
+    return px.buffer;
+  }
+  return { globe, band };
+}
+const SW = { cv: null, x: null, d: null, wk: [], kernel: null, wind: false, wdt: 0, dirty: false, el: {}, haloKey: "", mode: "",
+  g: { busy: false, lv: 1, ms: 0, n: 0, cap: 0, capT: 0, key: "", bufs: [], id: 0, geo: "" }, b: { busy: false, lv: 2, ms: 0, n: 0, cap: 0, capT: 0, key: "", bufs: [], id: 0, geo: "" } };
+const SWL = [1, .86, .74, .64, .55, .47, .40, .34, .28];         // resolution steps, as a share of the screen's own pixels
+function swInit(d) {
+  SW.d = d; canvas.hidden = true; SW.cv = $("soft"); SW.cv.hidden = false; SW.x = SW.cv.getContext("2d");
+  for (const [k, tag] of [["halo", "div"], ["globe", "canvas"], ["band", "canvas"]]) {   // each its own element, so nothing is redrawn that did not change
+    const e = SW.el[k] = document.createElement(tag);
+    e.style.cssText = "position:fixed;left:0;top:0;z-index:1;pointer-events:none;display:none;transform-origin:0 0;will-change:transform";
+    SW.cv.before(e);
+  }
+  if (/stats/.test(location.hash)) { const e = SW.stats = document.createElement("div"); e.style.cssText = "position:fixed;left:12px;bottom:8px;z-index:9;font:12px monospace;color:#cde"; document.body.append(e); }
+  const cfg = { LON_C, WAVE_MAX, RAMP_P, RAMP_N, NX, NYB, data: { coast: d.coast, pop: d.pop, sea: d.sea, hero: d.hero, ice: d.ice } };
+  const n = Math.max(1, Math.min((navigator.hardwareConcurrency || 4) - 2, 6))   /* two cores stay free: without a graphics card the browser composes the screen on the CPU too */;
+  try {
+    const src = softKernel.toString() + `\nlet K; onmessage = (e) => { const m = e.data; if (m.cfg) { K = softKernel(m.cfg); return; } const t = performance.now(), buf = K[m.kind](m.J, m.buf); postMessage({ kind: m.kind, id: m.id, k: m.k, buf, ms: performance.now() - t }, [buf]); };`;
+    const url = URL.createObjectURL(new Blob([src], { type: "text/javascript" }));
+    for (let k = 0; k < n; k++) {
+      const w = new Worker(url); w.onmessage = (e) => swDone(e.data);
+      w.onerror = () => { if (SW.kernel) return; SW.wk.forEach((v) => v.terminate()); SW.wk = []; SW.kernel = softKernel(cfg); SW.g.busy = SW.b.busy = false; SW.g.lv = SW.b.lv = 7; };
+      w.postMessage({ cfg }); SW.wk.push(w);
+    }
+  } catch (err) { SW.wk = []; SW.kernel = softKernel(cfg); SW.g.lv = SW.b.lv = 7; }
+}
+function swSend(kind, Q, J, cuts, place, geo) {                   // one image, a strip to each worker
+  Q.busy = true; Q.id++; Q.t0 = performance.now(); Q.left = cuts.length - 1; Q.cuts = cuts; Q.W = J.W; Q.H = J.H; Q.place = place; Q.moved = geo !== Q.geo; Q.geo = geo; Q.out = []; Q.cpu = 0;
+  for (let k = 0; k + 1 < cuts.length; k++) {
+    const j = { ...J, y0: cuts[k], y1: cuts[k + 1] }, buf = Q.bufs[k] || null; Q.bufs[k] = null;
+    if (SW.kernel) { const t = performance.now(), o = SW.kernel[kind](j, buf); swDone({ kind, id: Q.id, k, buf: o, ms: performance.now() - t }); }
+    else SW.wk[k].postMessage({ kind, id: Q.id, k, J: j, buf }, buf ? [buf] : []);
+  }
+}
+function swDone(m) {
+  const Q = m.kind === "globe" ? SW.g : SW.b, c = SW.el[m.kind];
+  if (m.id !== Q.id) return;
+  Q.out[m.k] = m.buf; Q.cpu = Math.max(Q.cpu, m.ms); if (--Q.left > 0) return;
+  if (c.width !== Q.W || c.height !== Q.H) { c.width = Q.W; c.height = Q.H; }
+  const x = Q.x || (Q.x = c.getContext("2d"));
+  for (let k = 0; k + 1 < Q.cuts.length; k++) { const h = Q.cuts[k + 1] - Q.cuts[k]; if (h > 0) x.putImageData(new ImageData(new Uint8ClampedArray(Q.out[k]), Q.W, h), 0, Q.cuts[k]); Q.bufs[k] = Q.out[k]; }
+  Q.place(c); Q.busy = false; Q.drawn = true; if (SW.stats) swStats(Q, m.kind);
+  /* sharpness first: down to about half the screen's own pixels above 14 images a second, lower only when slower than 7 */
+  const ms = Q.cpu, now = performance.now();                    // the workers' own time: a busy screen is no reason to draw a coarser planet
+  if (Q.id < 25 && ms < 160) return;                              // the first images also pay for compiling
+  if (Q.moved && ms < 110) return;                                // a moving camera costs more for a moment; the step stays
+  Q.ms = Q.n ? mix(Q.ms, ms, .2) : ms; Q.n++;
+  if (Q.n >= 6 && Q.lv < SWL.length - 1 && Q.ms > (Q.lv < 4 ? 60 : 120)) { Q.cap = Q.lv; Q.capT = now; Q.lv++; Q.n = 0; }
+  else if (Q.n >= 10 && Q.lv > 0 && Q.ms * Math.pow(SWL[Q.lv - 1] / SWL[Q.lv], 2) < 48 && !(Q.lv - 1 <= Q.cap && now - Q.capT < 8000)) { Q.lv--; Q.n = 0; }
+}
+function swStats(Q, kind) {                                      // address ending in #stats: the size and time of the images, for checking a machine
+  const e = SW.stats, t = performance.now(); Q.gap = mix(Q.gap || 50, t - (Q.last || t - 50), .1); Q.last = t;
+  e.textContent = `${kind} ${Q.W} x ${Q.H} px (${Math.round(SWL[Q.lv] * 100)}%), ${Q.cpu.toFixed(0)} ms drawing, ${(t - Q.t0).toFixed(0)} ms in all, page ${Math.round(1000 / S.frameMs)}/s, ${(1000 / Q.gap).toFixed(0)}/s, ${SW.wk.length} workers`;
 }
 function swGlobe(P) {
-  const t0 = performance.now(), d = SW.d, Rp = P.Rpx, sc = 2 * Rp / Math.max(96, Math.min(Math.round(2 * Rp * S.dpr), Math.round(SW.B)));
-  const cx = P.ox * P.u, cy = -P.oy * P.u, R = P.R3, D = P.D, fc = P.fc, c2 = cx * cx + cy * cy + D * D - R * R;
+  const Q = SW.g; if (Q.busy) return;
+  const dpr = Math.min(devicePixelRatio || 1, 2), sc = 1 / (dpr * SWL[Q.lv]);
+  const cx = P.ox * P.u, cy = -P.oy * P.u, R = P.R3, D = P.D, fc = P.fc;
   /* the silhouette is the cone from the eye that grazes the sphere; its box on screen bounds the image */
-  const Lc = Math.sqrt(cx * cx + cy * cy + D * D), ax = cx / Lc, ay = cy / Lc, az = -D / Lc, sa = R / Lc, ca = Math.sqrt(1 - sa * sa), alpha = Math.asin(sa);
-  const en = Math.sqrt(ax * ax + ay * ay), e1x = en > 1e-9 ? -ay / en : 1, e1y = en > 1e-9 ? ax / en : 0;
-  const e2x = -az * e1y, e2y = az * e1x, e2z = ax * e1y - ay * e1x;
+  const Lc = Math.sqrt(cx * cx + cy * cy + D * D), ax = cx / Lc, ay = cy / Lc, az = -D / Lc, sa = R / Lc, ca = Math.sqrt(1 - sa * sa);
+  const en = Math.sqrt(ax * ax + ay * ay), e1x = en > 1e-9 ? -ay / en : 1, e1y = en > 1e-9 ? ax / en : 0, e2x = -az * e1y, e2y = az * e1x, e2z = ax * e1y - ay * e1x;
   let X0 = Infinity, X1 = -Infinity, Y0 = Infinity, Y1 = -Infinity;
   for (let k = 0; k < 64; k++) {
     const f = k / 64 * 2 * Math.PI, c = Math.cos(f) * sa, s = Math.sin(f) * sa, dz = az * ca + e2z * s;
     const X = (ax * ca + e1x * c + e2x * s) / -dz * fc, Y = (ay * ca + e1y * c + e2y * s) / -dz * fc;
     if (X < X0) X0 = X; if (X > X1) X1 = X; if (Y < Y0) Y0 = Y; if (Y > Y1) Y1 = Y;
   }
-  X0 -= 2 * sc; Y0 -= 2 * sc; X1 += 2 * sc; Y1 += 2 * sc;
-  const cIn = Math.cos(Math.max(alpha - 2 * sc / fc, 0)), cOut = Math.cos(alpha + 2 * sc / fc);   // surely inside, surely outside
-  const BW = Math.ceil((X1 - X0) / sc), BH = Math.ceil((Y1 - Y0) / sc);
-  if (!SW.g || SW.g.C < Math.max(BW, BH)) {
-    const C = Math.ceil(Math.max(BW, BH) * 1.15 / 32) * 32, f = () => new Float32Array(C * C), i = () => new Int32Array(C * C);
-    SW.off.width = SW.off.height = C; SW.img = SW.offX.createImageData(C, C);
-    SW.g = { C, lon: f(), lat: f(), nx: f(), ny: f(), nz: f(), sd: f(), pr: f(), cov: f(), gi: i(), gj: i(), ga: f(), gb: f() };
-  }
-  const G = SW.g, C = G.C, px = SW.img.data, m = rotMat(P.yaw, P.pitch), coastK = Math.min(1, 2.2 / (sc * S.dpr));
-  const hero = P.hero, futW = P.futW, milW = P.milW, nS = 240 * 120, nM = 120 * 60, TW = SW.TW, TH = SW.TH;
-  const sf0 = Math.floor(ST.t), sf1 = Math.min(sf0 + 1, ST.n - 1), sT = ST.t - sf0, stA = sat(Math.min(ST.t, ST.n - 1 - ST.t) / 1.5);
-  const fy0 = sat((S.year - 2022) / 78) * 39, fi0 = Math.min(Math.floor(fy0), 38), fT = fy0 - fi0;
-  const my0 = Math.min(Math.floor(MIL.year), 999), my1 = Math.min(my0 + 1, 999), mT = MIL.year - my0;
-  const grid = (q) => {                                          // the taps on the 240 x 120 grid, kept from pass 1
-    const a = G.ga[q], b = G.gb[q];
-    BLI[0] = G.gi[q]; BLI[1] = G.gj[q]; BLI[2] = BLI[0] + 240; BLI[3] = BLI[1] + 240;
-    BLW[0] = (1 - a) * (1 - b); BLW[1] = a * (1 - b); BLW[2] = (1 - a) * b; BLW[3] = a * b;
-  };
-  /* pass 1: where each pixel lands on the sphere, and the fields whose derivatives the colors need */
-  for (let by = 0; by < BH; by++) {
-    const dy = (Y1 - (by + .5) * sc) / fc;
-    for (let bx = 0, q = by * C; bx < BW; bx++, q++) {
-      const dx = (X0 + (bx + .5) * sc) / fc, dd = dx * dx + dy * dy + 1;
-      const cosT = (dx * ax + dy * ay - az) / Math.sqrt(dd);
-      const cov = cosT > cIn ? 1 : cosT < cOut ? 0 : sat((alpha - Math.acos(Math.min(1, cosT))) * fc * dd / sc + .5);
-      G.cov[q] = cov;
-      if (cov <= 0) continue;
-      const b = -dx * cx - dy * cy - D, t = (-b - Math.sqrt(Math.max(b * b - dd * c2, 0))) / dd;
-      let nx = (t * dx - cx) / R, ny = (t * dy - cy) / R, nz = (D - t) / R;
-      const nn = Math.sqrt(nx * nx + ny * ny + nz * nz); nx /= nn; ny /= nn; nz /= nn;
-      G.nx[q] = nx; G.ny[q] = ny; G.nz[q] = nz;
-      const wx = m[0] * nx + m[1] * ny + m[2] * nz, wy = m[3] * nx + m[4] * ny + m[5] * nz, wz = m[6] * nx + m[7] * ny + m[8] * nz;
-      const lat = Math.asin(wy > 1 ? 1 : wy < -1 ? -1 : wy) * 57.29578, lon = Math.atan2(wx, wz) * 57.29578;
-      G.lat[q] = lat; G.lon[q] = lon;
-      blSet(2048, 1024, (lon + 180) / 360 * 2048 - .5, (lat + 90) / 180 * 1024 - .5);
-      G.sd[q] = (tap(d.coast, 0, 1) / 255 - .5) * 4;
-      blSet(240, 120, lon / 1.5, (lat + 88.5) / 1.5);
-      G.gi[q] = BLI[0]; G.gj[q] = BLI[1]; G.ga[q] = BLW[1] + BLW[3]; G.gb[q] = BLW[2] + BLW[3];
-      if (hero > .002) G.pr[q] = mix(tap(d.st, 2 * sf0 * nS + 1, 2), tap(d.st, 2 * sf1 * nS + 1, 2), sT) / 255 * 105 - 60;
-    }
-  }
-  /* pass 2: the colors of FS_GLOBE */
-  for (let by = 0; by < BH; by++) for (let bx = 0, q = by * C; bx < BW; bx++, q++) {
-    const o = 4 * q, cov = G.cov[q];
-    if (cov <= 0) { px[o + 3] = 0; continue; }
-    const qx = bx + 1 < BW && G.cov[q + 1] > 0 ? q + 1 : bx > 0 && G.cov[q - 1] > 0 ? q - 1 : q;
-    const qy = by + 1 < BH && G.cov[q + C] > 0 ? q + C : by > 0 && G.cov[q - C] > 0 ? q - C : q;
-    const nx = G.nx[q], ny = G.ny[q], nz = G.nz[q], lon = G.lon[q], lat = G.lat[q], sd = G.sd[q];
-    const aw = Math.max(Math.abs(G.sd[qx] - sd) + Math.abs(G.sd[qy] - sd), 1e-3), land = sstep(-aw, aw, sd);
-    blSet(1440, 720, (lon + 180) / 360 * 1440 - .5, (lat + 90) / 180 * 720 - .5);
-    const pop = tap(d.pop, 0, 1) / 255;
-    const diff = sstep(-.12, .75, nx * LV[0] + ny * LV[1] + nz * LV[2]);
-    let r = mix(.012, .05, land), g = mix(.032, .066, land), b = mix(.062, .086, land);
-    if (hero > .002) {
-      grid(q);
-      const T = tap(d.hero, 0, 4) / 255, hg = tap(d.hero, 1, 4) / 255;
-      const rain = mix(tap(d.st, 2 * sf0 * nS, 2), tap(d.st, 2 * sf1 * nS, 2), sT) / 255 * 12;
-      const s1 = sstep(.55, .82, T);
-      let cr = mix(.018, .02, s1), cg = mix(.075, .20, s1), cb = mix(.14, .27, s1), lr, lg, lb;
-      if (T < .56) { const k = sstep(.3, .56, T); lr = mix(.25, .13, k); lg = mix(.30, .21, k); lb = mix(.38, .17, k); }
-      else { const k = sstep(.62, .84, T); lr = mix(.13, .33, k); lg = mix(.21, .25, k); lb = mix(.17, .15, k); }
-      cr = mix(cr, lr, land); cg = mix(cg, lg, land); cb = mix(cb, lb, land);
-      const ice = sstep(.12, .62, hg); cr = mix(cr, .86, ice); cg = mix(cg, .93, ice); cb = mix(cb, .98, ice);
-      const cloud = sstep(1.3, 5.2, rain) * stA, core = sstep(5.2, 10.5, rain) * stA;
-      cr = mix(cr, .74, cloud * .78); cg = mix(cg, .82, cloud * .78); cb = mix(cb, .92, cloud * .78);
-      cr = mix(cr, 1, core * .92); cg = mix(cg, .99, core * .92); cb = mix(cb, .96, core * .92);
-      const sh = .16 + 1.05 * diff; cr *= sh; cg *= sh; cb *= sh;
-      const hv = nx * HV[0] + ny * HV[1] + nz * HV[2], spec = hv > .9 ? Math.pow(hv, 70) * .35 * (1 - land) * (1 - cloud) : 0;
-      cr += .9 * spec; cg += .84 * spec; cb += .7 * spec;
-      const lights = POW26[(pop * 1024) | 0] * land * (1 - diff) * (1 - diff) * 1.5;
-      cr += lights; cg += .72 * lights; cb += .42 * lights;
-      const pv = G.pr[q], iso = contourAt(pv, 8, .9, Math.abs(G.pr[qx] - pv) + Math.abs(G.pr[qy] - pv)) * (1 - land) * .10 * stA * mix(.4, 1, diff);
-      cr += .72 * iso; cg += .82 * iso; cb += .92 * iso;
-      blSet(TW, TH, (lon - LON_C + 180) / 360 * TW - .5, (lat + 90) / 180 * TH - .5);
-      const tk = 1.25 * mix(.35, 1, diff), T3 = SW.tr;
-      cr += Math.min(tap(T3, 0, 3), 1) * tk; cg += Math.min(tap(T3, 1, 3), 1) * tk; cb += Math.min(tap(T3, 2, 3), 1) * tk;
-      r = mix(r, cr, hero); g = mix(g, cg, hero); b = mix(b, cb, hero);
-    }
-    if (futW > .002 || milW > .002) {
-      const br = mix(.016, .07, land), bg = mix(.05, .09, land), bb = mix(.09, .115, land), sh = .68 + .52 * diff;
-      if (futW > .002) {
-        grid(q);
-        const scen = S.W / 2 + X0 + (bx + .5) * sc < P.split ? 0 : 1, l0 = 4 * nS * (40 * scen + fi0), l1 = l0 + 4 * nS;
-        const fr = mix(tap(d.fut, l0, 4), tap(d.fut, l1, 4), fT) / 255, fg = mix(tap(d.fut, l0 + 1, 4), tap(d.fut, l1 + 1, 4), fT) / 255;
-        const fb = mix(tap(d.fut, l0 + 2, 4), tap(d.fut, l1 + 2, 4), fT) / 255;
-        const x = mix(-5, 11, fr) / 4, rc = ramp3(x), k = sstep(.02, .16, Math.abs(x)) * .96, ic = sstep(.15, .7, fg);
-        let cr = mix(mix(br, rc[0], k), .84, ic) * sh, cg = mix(mix(bg, rc[1], k), .93, ic) * sh, cb = mix(mix(bb, rc[2], k), .99, ic) * sh;
-        const e = sstep(.05, 1, fb) * land, w = POW23[(pop * 1024) | 0] * e * e * 2;
-        cr += w; cg += mix(.66, .97, e) * w; cb += mix(.28, .86, e) * w;
-        r = mix(r, cr, futW); g = mix(g, cg, futW); b = mix(b, cb, futW);
-      }
-      if (milW > .002) {
-        blSet(120, 60, (lon + .75) / 3 - .5, (lat + 89.25) / 3 - .5);
-        const v = mix(tap(MIL.data, my0 * nM, 1), tap(MIL.data, my1 * nM, 1), mT) / 255;
-        const x = mix(-3, 3, v) / 2, rc = ramp3(x), k = sstep(.03, .16, Math.abs(x)) * .97, ic = sstep(.2, .8, tap(d.ice, 0, 1) / 255) * .34;
-        const cr = mix(mix(br, rc[0], k), .84, ic) * sh, cg = mix(mix(bg, rc[1], k), .93, ic) * sh, cb = mix(mix(bb, rc[2], k), .99, ic) * sh;
-        r = mix(r, cr, milW); g = mix(g, cg, milW); b = mix(b, cb, milW);
-      }
-    }
-    const rim = Math.pow(1 - (nz > 0 ? nz : 0), 3.2) * .62;
-    r += .20 * rim; g += .47 * rim; b += .72 * rim;
-    const cl = (1 - sstep(0, 1.6 * aw, Math.abs(sd))) * (.26 + .26 * P.morph + .10 * futW + .14 * milW) * coastK;
-    r += .46 * cl; g += .60 * cl; b += .70 * cl;
-    px[o] = r * 255; px[o + 1] = g * 255; px[o + 2] = b * 255; px[o + 3] = cov * 255;
-  }
-  for (let by = 0; by <= BH && by < C; by++) if (BW < C) px[4 * (by * C + BW) + 3] = 0;   // a clear border, so scaling reads nothing stale
-  if (BH < C) for (let bx = 0; bx <= BW && bx < C; bx++) px[4 * (BH * C + bx) + 3] = 0;
-  SW.offX.putImageData(SW.img, 0, 0, 0, 0, Math.min(BW + 1, C), Math.min(BH + 1, C));
-  SW.ms = mix(SW.ms, performance.now() - t0, .1);                // hold the frame rate: fewer pixels when slow, more when there is room
-  if (SW.ms > 24 && SW.B > 180) SW.B *= .95; else if (SW.ms < 12 && SW.B < 900) SW.B *= 1.03;
-  return { x: S.W / 2 + X0, y: S.H / 2 - Y1, BW, BH, sc };
+  const full = Y1 - Y0, mid = (Y0 + Y1) / 2, snap = (v) => Math.floor(v * dpr) / dpr;
+  X0 = snap(Math.max(X0 - 2 * sc, -S.W / 2) + S.W / 2) - S.W / 2; X1 = Math.min(X1 + 2 * sc, S.W / 2);
+  Y1 = S.H / 2 - snap(S.H / 2 - Math.min(Y1 + 2 * sc, S.H / 2)); Y0 = Math.max(Y0 - 2 * sc, -S.H / 2);
+  const W = Math.ceil((X1 - X0) / sc), H = Math.ceil((Y1 - Y0) / sc);
+  if (W < 8 || H < 8) return;
+  const nS = 240 * 120, hero = P.hero, futW = P.futW, milW = P.milW, wind = SW.wind && hero > .002;
+  const sf0 = Math.floor(ST.t), sf1 = Math.min(sf0 + 1, ST.n - 1), fy0 = sat((S.year - 2022) / 78) * 39, fi0 = Math.min(Math.floor(fy0), 38), my0 = Math.min(Math.floor(MIL.year), 999), my1 = Math.min(my0 + 1, 999);
+  const geo = [W, H, X0, Y1, sc, cx, cy, R, D, P.pitch].join(), key = [geo, P.yaw, hero, futW, milW, P.morph, hero > .002 ? ST.t : 0, futW > .002 ? [S.year, P.split] : 0, milW > .002 ? MIL.year : 0].join();
+  if (key === Q.key && !wind) { SW.wdt = 0; return; }
+  Q.key = key;
+  const J = { W, H, X0, Y1, sc, cx, cy, R, D, fc, pitch: P.pitch, yaw: P.yaw, hero, futW, milW, morph: P.morph, split: P.split - S.W / 2, coastK: Math.min(1, 2.2 / (sc * dpr)), seg: null };
+  const pair = (A, a, b, n) => { const o = new Uint8Array(2 * n); o.set(A.subarray(a, a + n), 0); o.set(A.subarray(b, b + n), n); return o; };
+  if (hero > .002) { J.st = pair(SW.d.st, 2 * sf0 * nS, 2 * sf1 * nS, 2 * nS); J.sT = ST.t - sf0; J.stA = sat(Math.min(ST.t, ST.n - 1 - ST.t) / 1.5); }
+  if (futW > .002) { const o = J.fut = new Uint8Array(16 * nS); for (let s = 0; s < 2; s++) o.set(SW.d.fut.subarray(4 * nS * (40 * s + fi0), 4 * nS * (40 * s + fi0 + 2)), 8 * nS * s); J.fT = fy0 - fi0; }
+  if (milW > .002) { J.mil = pair(MIL.data, my0 * 7200, my1 * 7200, 7200); J.mT = MIL.year - my0; }
+  if (wind) { updateTrails(Math.min(SW.wdt, .12)); J.seg = trailBuf.slice(); J.dt = Math.min(SW.wdt, .5); }
+  SW.wdt = 0;
+  /* strips of equal area on the disc, so the workers finish together */
+  const n = Math.max(1, SW.wk.length), cuts = [0], area = (y) => { const h = Math.min(1, Math.abs(S.H / 2 - (S.H / 2 - Y1 + y * sc) - mid) / (full / 2)); return Math.sqrt(1 - h * h) + .06; };
+  let tot = 0; for (let y = 0; y < H; y++) tot += area(y);
+  for (let y = 0, a = 0; y < H; y++) { a += area(y); if (a >= tot * cuts.length / n && cuts.length < n) cuts.push(y + 1); }
+  while (cuts.length < n) cuts.push(H); cuts.push(H);
+  swSend("globe", Q, J, cuts, (c) => { c.style.width = W * sc + "px"; c.style.height = H * sc + "px"; c.style.transform = `translate(${S.W / 2 + X0}px,${S.H / 2 - Y1}px)`; }, geo);
 }
-const boxNino = (lon, lat) => Math.max(Math.abs(lon - 215) - 25, Math.abs(lat) - 5);
 function swBand(P) {                                             // the tropical band, flat, as the unrolled globe shows it
-  const t0 = performance.now(), d = SW.d, rb = P.rb, hpx = rb.height * 65 / 62, top = rb.top - rb.height * 1.5 / 62;
-  const q = Math.min(S.dpr, Math.sqrt(SW.bandMax / (S.W * hpx)));
-  const BW = Math.max(64, Math.round(S.W * q)), BH = Math.max(16, Math.round(hpx * q));
-  if (!SW.bg || SW.bg.W !== BW || SW.bg.H !== BH) {
-    SW.band.width = BW; SW.band.height = BH; SW.bandImg = SW.bandX.createImageData(BW, BH);
-    const f = (n) => new Float32Array(n), i = (n) => new Int32Array(n);
-    SW.bg = { W: BW, H: BH, lon: f(BW), lat: f(BH), sd: f(BW * BH), vw: f(BW * BH), ve: f(BW * BH),
-      gi0: i(BW), gi1: i(BW), ga: f(BW), ci0: i(BW), ci1: i(BW), ca: f(BW), gj: i(BH), gb: f(BH), cj: i(BH), cb: f(BH) };
-  }
-  const G = SW.bg, px = SW.bandImg.data, kx = (P.le - P.lw) / rb.width, waveW = P.waveW, ensoW = P.ensoW, nB = NX * NYB;
-  const e0 = Math.floor(ENSO.frame), e1 = Math.min(e0 + 1, ENSO.n - 1), eT = ENSO.frame - e0, E0 = 4 * e0 * nB, E1 = 4 * e1 * nB;
-  if (waveW > .002) for (let p = 0; p < nB; p++) SW.sm[p] = Math.sqrt(WD.tx[p] * WD.tx[p] + WD.ty[p] * WD.ty[p]) / .1;
-  /* longitude depends only on the column and latitude only on the row, so their taps are set once per frame */
-  for (let bx = 0; bx < BW; bx++) {
-    const lon = P.lw + ((bx + .5) / q - rb.left) * kx;
-    G.lon[bx] = lon;
-    let x = ((lon / 1.5) % NX + NX) % NX, i0 = x | 0;
-    G.gi0[bx] = i0; G.gi1[bx] = i0 + 1 >= NX ? 0 : i0 + 1; G.ga[bx] = x - i0;
-    x = (((lon + 180) / 360 * 2048 - .5) % 2048 + 2048) % 2048; i0 = x | 0;
-    G.ci0[bx] = i0; G.ci1[bx] = i0 + 1 >= 2048 ? 0 : i0 + 1; G.ca[bx] = x - i0;
-  }
-  for (let by = 0; by < BH; by++) {
-    const lat = 31 - (top + (by + .5) / q - rb.top) / rb.height * 62;
-    G.lat[by] = lat;
-    let y = Math.min(Math.max((lat + 30) / 1.5, 0), NYB - 1), j0 = Math.min(y | 0, NYB - 2);
-    G.gj[by] = j0; G.gb[by] = y - j0;
-    y = Math.min(Math.max((lat + 90) / 180 * 1024 - .5, 0), 1023); j0 = Math.min(y | 0, 1022);
-    G.cj[by] = j0; G.cb[by] = y - j0;
-  }
-  for (let by = 0, i = 0; by < BH; by++) {
-    const gj = G.gj[by], gb = G.gb[by], cj = G.cj[by], cb = G.cb[by];
-    for (let bx = 0; bx < BW; bx++, i++) {
-      const gi0 = G.gi0[bx], gi1 = G.gi1[bx], ga = G.ga[bx];
-      G.sd[i] = (t4(d.coast, 0, 1, 2048, G.ci0[bx], G.ci1[bx], G.ca[bx], cj, cb) / 255 - .5) * 4;
-      if (waveW > .002) G.vw[i] = t4(WD.oc.h, 0, 1, NX, gi0, gi1, ga, gj, gb);
-      if (ensoW > .002) G.ve[i] = mix(-60, 60, mix(t4(d.enso, E0 + 1, 4, NX, gi0, gi1, ga, gj, gb), t4(d.enso, E1 + 1, 4, NX, gi0, gi1, ga, gj, gb), eT) / 255);
-    }
-  }
-  for (let by = 0, i = 0; by < BH; by++) {
-    const lat = G.lat[by], al = Math.abs(lat), a = sstep(32.5, 31, al), gj = G.gj[by], gb = G.gb[by], edge = sstep(30.5, 28.5, al);
-    const latN = G.lat[by + 1 < BH ? by + 1 : by - 1];
-    for (let bx = 0; bx < BW; bx++, i++) {
-      const o = 4 * i;
-      if (a <= 0) { px[o + 3] = 0; continue; }
-      const ix = bx + 1 < BW ? i + 1 : i - 1, iy = by + 1 < BH ? i + BW : i - BW;
-      const lon = G.lon[bx], sd = G.sd[i], aw = Math.max(Math.abs(G.sd[ix] - sd) + Math.abs(G.sd[iy] - sd), 1e-3), land = sstep(-aw, aw, sd);
-      const cl = (1 - sstep(0, 1.6 * aw, Math.abs(sd))) * (.26 + .26 * P.morph);
-      let r = mix(.012, .05, land) + .46 * cl, g = mix(.032, .066, land) + .60 * cl, b = mix(.062, .086, land) + .70 * cl;
-      if (al < 31) {
-        const gi0 = G.gi0[bx], gi1 = G.gi1[bx], ga = G.ga[bx];
-        const seaM = sstep(.35, .65, t4(d.sea, 0, 1, NX, gi0, gi1, ga, gj, gb) / 255);
-        if (waveW > .002) {
-          const h = G.vw[i], x = h / WAVE_MAX, rc = ramp3(x), k = sstep(0, .07, Math.abs(x)) * seaM * edge;
-          let cr = mix(r, rc[0], k), cg = mix(g, rc[1], k), cb = mix(b, rc[2], k);
-          const con = contourAt(h, 3, 1.1, Math.abs(G.vw[ix] - h) + Math.abs(G.vw[iy] - h)) * sstep(.05, .2, Math.abs(x)) * .38 * seaM * edge;
-          const st = sstep(0, 1, t4(SW.sm, 0, 1, NX, gi0, gi1, ga, gj, gb)) * .28 * edge;
-          cr += .95 * con + .88 * st; cg += .92 * con + .56 * st; cb += .82 * con + .30 * st;
-          r = mix(r, cr, waveW); g = mix(g, cg, waveW); b = mix(b, cb, waveW);
-        }
-        if (ensoW > .002) {
-          const sst = mix(-4, 4, mix(t4(d.enso, E0, 4, NX, gi0, gi1, ga, gj, gb), t4(d.enso, E1, 4, NX, gi0, gi1, ga, gj, gb), eT) / 255);
-          const x = sst / 3, rc = ramp3(x), k = sstep(.02, .12, Math.abs(x)) * (1 - land) * edge, hh = G.ve[i];
-          let cr = mix(r, rc[0], k), cg = mix(g, rc[1], k), cb = mix(b, rc[2], k);
-          const con = contourAt(hh, 10, 1.05, Math.abs(G.ve[ix] - hh) + Math.abs(G.ve[iy] - hh)) * .5 * sstep(.2, .8, Math.abs(hh)) * seaM * edge;
-          cr += .95 * con; cg += .97 * con; cb += con;
-          const bv = boxNino(lon, lat), bw = Math.max(Math.abs(boxNino(G.lon[bx + 1 < BW ? bx + 1 : bx - 1], lat) - bv) + Math.abs(boxNino(lon, latN) - bv), 1e-3);
-          const kb = (1 - sstep(0, 1.4 * bw, Math.abs(bv))) * .85;
-          cr = mix(cr, 1, kb); cg = mix(cg, 1, kb); cb = mix(cb, 1, kb);
-          r = mix(r, cr, ensoW); g = mix(g, cg, ensoW); b = mix(b, cb, ensoW);
-        }
-      }
-      px[o] = r * 255; px[o + 1] = g * 255; px[o + 2] = b * 255; px[o + 3] = a * 255;
-    }
-  }
-  SW.bandX.putImageData(SW.bandImg, 0, 0);
-  SW.bms = mix(SW.bms, performance.now() - t0, .1);
-  if (SW.bms > 16 && SW.bandMax > 40000) SW.bandMax *= .95; else if (SW.bms < 8 && SW.bandMax < 400000) SW.bandMax *= 1.04;
-  return { top, hpx };
+  const Q = SW.b, rb = P.rb, hpx = rb.height * 65 / 62, top = rb.top - rb.height * 1.5 / 62;
+  if (Q.drawn) SW.el.band.style.transform = `translate(0px,${top}px)`;
+  if (Q.busy) return;
+  const q = Math.min(devicePixelRatio || 1, 2) * SWL[Q.lv], W = Math.max(64, Math.round(S.W * q)), H = Math.max(16, Math.round(hpx * q)), nB = NX * NYB;
+  const e0 = Math.floor(ENSO.frame), e1 = Math.min(e0 + 1, ENSO.n - 1), waveW = P.waveW, ensoW = P.ensoW, geo = [W, H, P.lw, P.le, rb.left, rb.width, rb.height].join();
+  const key = [geo, P.morph, waveW, ensoW, waveW > .002 ? performance.now() : 0, ensoW > .002 ? ENSO.frame : 0].join();
+  if (key === Q.key) return; Q.key = key;
+  const J = { W, H, q, rl: rb.left, rw: rb.width, rt: rb.top, rh: rb.height, top, lw: P.lw, le: P.le, waveW, ensoW, morph: P.morph };
+  if (waveW > .002) { J.h = Float32Array.from(WD.oc.h); J.tx = Float32Array.from(WD.tx); J.ty = Float32Array.from(WD.ty); }
+  if (ensoW > .002) { const o = J.enso = new Uint8Array(8 * nB); o.set(SW.d.enso.subarray(4 * e0 * nB, 4 * (e0 + 1) * nB), 0); o.set(SW.d.enso.subarray(4 * e1 * nB, 4 * (e1 + 1) * nB), 4 * nB); J.eT = ENSO.frame - e0; }
+  const n = Math.max(1, SW.wk.length), cuts = []; for (let k = 0; k <= n; k++) cuts.push(Math.round(H * k / n));
+  swSend("band", Q, J, cuts, (c) => { c.style.width = S.W + "px"; c.style.height = hpx + "px"; }, geo);
 }
 function swProj(lon, lat, P, m, lift) {                          // screen position of a point on the sphere, and whether it faces us
   const la = lat * Math.PI / 180, lo = lon * Math.PI / 180, nx = Math.cos(la) * Math.sin(lo), ny = Math.sin(la), nz = Math.cos(la) * Math.cos(lo);
@@ -1558,27 +1682,30 @@ function swProj(lon, lat, P, m, lift) {                          // screen posit
   const R = P.R3 * (1 + lift), w = P.D - vz * R;
   return [S.W / 2 + (vx * R + P.ox * P.u) * P.fc / w, S.H / 2 - (vy * R - P.oy * P.u) * P.fc / w, vz];
 }
+const bOn0 = (P) => P.showGlobe && ((P.morph > .01 && P.tropicsOn) || (S.fw > .05 && P.toT < .2 && P.big));   // is anything drawn on the top sheet?
 function swFrame(P) {
-  const x = SW.x;
-  x.setTransform(1, 0, 0, 1, 0, 0); x.clearRect(0, 0, SW.cv.width, SW.cv.height);
+  const x = SW.x, E = SW.el, hA = 1 - P.morph, show = (e, v) => { const d = v ? "block" : "none"; if (e.style.display !== d) e.style.display = d; };
+  if (SW.dirty) { x.setTransform(1, 0, 0, 1, 0, 0); x.clearRect(0, 0, SW.cv.width, SW.cv.height); SW.dirty = false; }
+  SW.cv.style.opacity = bOn0(P) ? 1 : 0;                          // an empty sheet over the whole page still costs time to compose; it keeps taking the pointer
+  $("warp").style.display = P.toM > .001 ? "" : "none";
+  const gOn = P.showGlobe && hA > .01, bOn = P.showGlobe && P.morph > .01 && P.tropicsOn;
+  show(E.halo, gOn); show(E.globe, gOn && SW.g.drawn); show(E.band, bOn && SW.b.drawn);
   if (!P.showGlobe) return;
   x.setTransform(S.dpr, 0, 0, S.dpr, 0, 0);
-  const cx = S.W / 2 + P.ox, cy = S.H / 2 + P.oy, Rp = P.Rpx, hA = 1 - P.morph;
-  if (hA > .01) {                                                // halo, as FS_HALO
-    const warm = MIL.data ? sat(MIL.state[Math.min(Math.floor(MIL.year), 999)] / 3) * P.toM : 0;
+  if (gOn) {                                                     // halo, as FS_HALO; it runs a little under the globe, whose outline is not quite its circle
+    const cx = S.W / 2 + P.ox, cy = S.H / 2 + P.oy, Rp = P.Rpx, warm = MIL.data ? sat(MIL.state[Math.min(Math.floor(MIL.year), 999)] / 3) * P.toM : 0;
     const tint = [mix(.22, .85, warm), mix(.52, .42, warm), mix(.86, .30, warm)].map((v) => Math.round(v * 255)).join(",");
-    const gr = x.createRadialGradient(cx, cy, Rp, cx, cy, 1.3 * Rp);
-    for (let k = 0; k <= 8; k++) { const t = 1 - k / 8; gr.addColorStop(k / 8, `rgba(${tint},${(t * t * t * .62 * hA).toFixed(4)})`); }
-    x.globalCompositeOperation = "lighter"; x.fillStyle = gr; x.fillRect(cx - 1.3 * Rp, cy - 1.3 * Rp, 2.6 * Rp, 2.6 * Rp);
-    x.globalCompositeOperation = "source-over";
-    const gb = swGlobe(P);
-    x.globalAlpha = hA; x.imageSmoothingEnabled = true; x.imageSmoothingQuality = "high";
-    x.drawImage(SW.off, 0, 0, gb.BW, gb.BH, gb.x, gb.y, gb.BW * gb.sc, gb.BH * gb.sc); x.globalAlpha = 1;
+    if (SW.haloKey !== tint) {
+      const st = [`transparent ${(90 / 1.3).toFixed(2)}%`, `rgba(${tint},.62) ${(90 / 1.3).toFixed(2)}%`]; for (let k = 0; k <= 10; k++) { const t = 1 - k / 10; st.push(`rgba(${tint},${(t * t * t * .62).toFixed(4)}) ${((1 + .3 * k / 10) / 1.3 * 100).toFixed(2)}%`); }
+      E.halo.style.background = `radial-gradient(circle closest-side, ${st.join(",")})`; SW.haloKey = tint;
+    }
+    const hs = Math.round(2.6 * Rp) + "px"; if (E.halo.style.width !== hs) E.halo.style.width = E.halo.style.height = hs;   // its own size, not scaled: nothing is resampled
+    E.halo.style.transform = `translate(${Math.round(cx - 1.3 * Rp)}px,${Math.round(cy - 1.3 * Rp)}px)`; E.halo.style.opacity = hA; E.globe.style.opacity = hA;
+    swGlobe(P);
   }
   updateBand(P.tropicsOn && P.morph > .9 ? (P.waveLive ? 1 : 2) : 0, ENSO.frame, P.lw, P.le);
   if (P.morph > .01 && P.tropicsOn) {
-    const { top, hpx } = swBand(P);
-    x.globalAlpha = P.morph; x.imageSmoothingEnabled = true; x.drawImage(SW.band, 0, top, S.W, hpx); x.globalAlpha = 1;
+    swBand(P); E.band.style.opacity = P.morph; SW.dirty = true; x.globalAlpha = 1;
     const rb = P.rb, sx = rb.width / (P.le - P.lw), sy = rb.height / 62, paths = [];
     for (let i = 0; i < N_B; i++) {                              // stress streaks, binned by brightness
       const o = i * 8, al = lineBuf[o + 2];
@@ -1598,6 +1725,7 @@ function swFrame(P) {
   }
   if (S.fw > .05 && P.toT < .2 && P.big) {                       // the followed storm's path so far
     const m = rotMat(P.yaw, P.pitch), tr = P.big;
+    SW.dirty = true;
     x.globalCompositeOperation = "lighter"; x.strokeStyle = `rgba(255,158,77,${(.95 * S.fw).toFixed(3)})`; x.lineWidth = 1.5; x.beginPath();
     for (let i = 0; i < tr.p.length - 1 && tr.f0 + i < ST.t; i++) {
       const a = swProj(tr.lon[i], tr.lat[i], P, m, .004), b = swProj(tr.lon[i + 1], tr.lat[i + 1], P, m, .004);
