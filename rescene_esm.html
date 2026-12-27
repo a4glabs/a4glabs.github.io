@@ -116,6 +116,30 @@ a { color: var(--copper); }
 #nogl { display: none; position: fixed; top: 12px; left: 12px; right: 60px; z-index: 5; background: var(--deep); border: 1px solid var(--copper); padding: 10px 12px; font-size: 14px; transition: opacity 1.2s; }
 #nogl.gone { opacity: 0; pointer-events: none; }
 
+/* reading values, places, comparisons, shared views */
+#share { position: fixed; top: 12px; right: calc(max(12px, env(safe-area-inset-right, 0px)) + 44px); z-index: 4; }
+.head { padding-right: 88px; }
+#nogl { right: 104px; }
+#toast { position: fixed; top: 56px; right: max(12px, env(safe-area-inset-right, 0px)); z-index: 6; font: 500 13px/1.3 var(--body); background: var(--deep); border: 1px solid var(--copper); border-radius: 4px; padding: 8px 11px; opacity: 0; pointer-events: none; transition: opacity .25s; }
+#toast.on { opacity: 1; }
+#probe, #pin { position: fixed; left: 0; top: 0; z-index: 3; pointer-events: none; font: 500 11.5px/1.35 var(--mono); font-variant-numeric: tabular-nums; color: var(--fg); white-space: nowrap; }
+#probe[hidden], #pin[hidden] { display: none; }
+#probe, #pin > span { background: rgba(5, 11, 20, .84); border-radius: 3px; padding: 5px 7px; }
+#probe { border: 1px solid var(--line); }
+#probe b, #pin b { font-weight: 500; color: var(--muted); display: block; }
+#pin i { position: absolute; left: -5px; top: -5px; width: 10px; height: 10px; box-sizing: border-box; border-radius: 50%; background: var(--fg); border: 2.5px solid var(--copper); box-shadow: 0 0 0 1px var(--abyss); }
+#pin > span { position: absolute; left: 12px; bottom: 6px; }
+#pin.flip > span { left: auto; right: 12px; }
+.chips { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.chips button { padding: 7px 10px; font-size: 12.5px; }
+.chips button[hidden], button[hidden] { display: none; }
+.place { font: 500 12.5px/1 var(--body); color: var(--fg); background: rgba(10, 21, 36, .78); border: 1px solid var(--line); border-radius: 4px; padding: 6px 8px; max-width: 150px; }
+.place:hover { border-color: var(--copper); } .place:focus-visible { outline: 2px solid var(--copper); outline-offset: 2px; }
+.place option { background: var(--deep); }
+#chartF { width: 100%; height: clamp(54px, 9vh, 84px); display: block; }
+#yearS { box-sizing: border-box; }
+.timeline #yearS { width: calc(100% - 66px); }
+
 /* narrow screens: numbers above the planet, the bar below */
 @media (max-width: 900px) {
   #hero { justify-content: flex-start; padding-block: 18px 48px; gap: 10px; }
@@ -134,6 +158,13 @@ a { color: var(--copper); }
   .facts { gap: 10px; }
   #aboutBox dl { grid-template-columns: minmax(0, 1fr); gap: 2px 0; } #aboutBox dd { margin-bottom: 12px; }
 }
+@media (max-width: 900px) {
+  .chips { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; min-width: 0; max-width: 100%; }
+  .chips > * { flex: none; } .chips .place { order: -1; max-width: 118px; }
+  .timeline #yearS { width: calc(100% - 34px); }
+  #chartF { height: 52px; } #headW { gap: 8px; }
+  #futBottom .meta, #milBottom .meta { min-width: 0; }
+}
 </style>
 
 </head>
@@ -145,6 +176,10 @@ a { color: var(--copper); }
 <div id="nogl">Graphics acceleration is off in this browser. The page works without it and is smoother with it on.</div>
 
 <div id="tags" aria-hidden="true"></div>
+<div id="probe" hidden></div>
+<div id="pin" aria-hidden="true" hidden><i></i><span></span></div>
+<div id="toast" role="status"></div>
+<button id="share" class="ico" type="button" aria-label="Copy a link to this view" title="Copy a link to this view"><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" d="M6.7 9.3a2.6 2.6 0 0 0 3.7 0l2.5-2.5a2.6 2.6 0 0 0-3.7-3.7l-.9.9M9.3 6.7a2.6 2.6 0 0 0-3.7 0L3.1 9.2a2.6 2.6 0 0 0 3.7 3.7l.9-.9"/></svg></button>
 <button id="about" class="ico" type="button" aria-label="About this page">i</button>
 <main>
 <section id="hero">
@@ -154,6 +189,7 @@ a { color: var(--copper); }
   <div class="clock">
     <span id="heroClock"></span>
     <button id="follow" type="button" aria-pressed="false">Follow storm</button>
+    <button id="nextStorm" type="button" aria-label="Follow the next storm" hidden></button>
     <button id="pauseH" class="ico" type="button"></button>
   </div>
   <a class="scrollcue" href="#tropics" aria-label="Scroll down"><svg viewBox="0 0 28 28" width="28" height="28" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M7 11l7 7 7-7"/></svg></a>
@@ -164,6 +200,8 @@ a { color: var(--copper); }
     <div class="head" id="headW">
       <span class="scene">Live wave ocean</span>
       <span class="legend" id="legW"></span>
+      <button id="burstW" type="button">West wind →</button>
+      <button id="burstE" type="button">← East wind</button>
       <button id="clearW" class="ico" type="button" aria-label="Clear the ocean"><svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" d="M3 3l10 10M13 3L3 13"/></svg></button>
     </div>
     <div class="head" id="headE">
@@ -191,10 +229,16 @@ a { color: var(--copper); }
   <div class="fut-gap"></div>
   <div class="side right"><div class="bignum c3" id="rE3"></div><div class="lab">SSP3</div></div>
   <div class="bottom" id="futBottom">
-    <div class="meta"><span>Billion heatwave person-days a year</span><span class="legend" id="legF"></span></div>
+    <div class="chips" id="quant"><button type="button" data-q="exposure">Heatwaves</button><button type="button" data-q="days_per_person">Per person</button><button type="button" data-q="t2m_change">Temperature</button><button type="button" data-q="co2">CO₂</button><button type="button" data-q="place" id="qPlace" hidden></button>
+      <select class="place" aria-label="Find a place"><option value="">Find a place</option></select>
+      <button class="unpin" type="button" hidden>Clear place</button></div>
+    <div class="meta"><span id="qUnit"></span><span class="legend" id="legF"></span></div>
     <div class="timeline">
       <button id="playF" class="ico" type="button"></button>
-      <input id="yearS" type="range" min="2022" max="2100" step="0.01" value="2022" aria-label="Year">
+      <div class="track">
+        <canvas id="chartF" aria-label="Both worlds from 2022 to 2100"></canvas>
+        <input id="yearS" type="range" min="2022" max="2100" step="0.01" value="2022" aria-label="Year">
+      </div>
       <div id="yearBig">2022</div>
     </div>
   </div>
@@ -205,6 +249,9 @@ a { color: var(--copper); }
   <div class="mil-gap"></div>
   <div class="side right"><div class="bignum" id="mT"></div><div class="lab">Global °C</div><div id="millState"></div></div>
   <div class="bottom" id="milBottom">
+    <div class="chips"><button id="jNino" type="button">Strongest El Niño</button><button id="jNina" type="button">Strongest La Niña</button><button id="jWarm" type="button">Warmest year</button><button id="rateM" type="button" aria-label="Playback speed">20 yr/s</button>
+      <select class="place" aria-label="Find a place"><option value="">Find a place</option></select>
+      <button class="unpin" type="button" hidden>Clear place</button></div>
     <div class="meta"><span>1,000-year control run: v4.5</span><span class="legend" id="legM"></span></div>
     <div class="timeline" style="grid-template-columns:auto minmax(0,1fr)">
       <button id="playM" class="ico" type="button"></button>
@@ -227,6 +274,7 @@ a { color: var(--copper); }
     <div><b>11 months</b><span>of El Niño lead in hindcasts</span></div>
   </div>
   <dl>
+    <dt>Reading the planet</dt><dd>Point at the planet or the ocean to read the model there. A click or a tap keeps the place and, in the two worlds, charts its temperature. Values are interpolated between the model's 1.5° cells (3° in the 1,000-year scene), so a city shows the model around it. Temperature change is a 5-year mean against 2022–2031. The link button copies an address that opens the same view.</dd>
     <dt>Living Earth</dt><dd id="stNote"></dd>
     <dt>Live wave ocean</dt><dd>The model's equatorial ocean, a 1.5-layer shallow-water solver on the same 41 × 240 grid, stepped hourly in JavaScript. Stress pushes the warm upper layer; Kelvin waves run east along the equator and Rossby waves run west. Color and the strip below show thermocline depth anomaly; the strip runs from 120°E to 80°W with time going down. Drawn stress is capped at 0.2 N m⁻², and the ocean runs on its own here, with no atmosphere or SST feedback. Under the paper's 5-day westerly burst the port stays within 0.00002 m of the original over 120 days and its Kelvin front crosses at 2.68 m/s.</dd>
     <dt>El Niño</dt><dd><span id="ensoNote"></span> Frames are 30 days apart, relative to that run's own seasonal cycle.</dd>
@@ -736,7 +784,7 @@ function interp(s, year) {
 }
 
 /* ---- particles ---- */
-const ST = { n: 0, u: null, v: null, lo: 0, span: 1, t: 0, rate: 3, playing: !REDUCED, tracks: [] };   // t in 12 h frames; rate: frames per second
+const ST = { n: 0, u: null, v: null, lo: 0, span: 1, t: 0, rate: 3, playing: !REDUCED, tracks: [], sel: 0, rg: null };   // t in 12 h frames; rate: frames per second
 const N_W = innerWidth < 700 ? 3200 : 6500, N_B = 1500;
 const lineBuf = new Float32Array(N_B * 2 * 4), trailBuf = new Float32Array(N_W * 2 * 4), trackBuf = new Float32Array(2 * 4 * 200);
 const pW = { lon: new Float32Array(N_W), lat: new Float32Array(N_W), age: new Float32Array(N_W), life: new Float32Array(N_W) };
@@ -882,7 +930,7 @@ function drawWarp(cx, cy, Rpx, strength) {
 
 /* ---- state ---- */
 const S = { W: 0, H: 0, dpr: 1, dprCap: Math.min(devicePixelRatio || 1, 2), yaw: 150, pitch: 12, spin: REDUCED ? 0 : 3.2, drag: null, split: null, follow: false, fw: 0, stormLat: 0,
-  year: 2022, playF: false, playedOnce: false, frameMs: 16, slow: 0 };
+  year: 2022, q: "exposure", hold: false, fut: null, playF: false, playedOnce: false, frameMs: 16, slow: 0 };
 const yrS = $("yearS");
 function resize() {
   S.W = innerWidth; S.H = innerHeight; S.dpr = S.dprCap;
@@ -964,14 +1012,14 @@ function startRender(R) {
 
     /* time */
     const heroLive = toT < .98;
-    const big = ST.tracks[0];                                // following: the window's deepest storm, over and over
+    const big = ST.tracks[ST.sel];                           // following: one storm, over and over; the deepest first
     ST.rateNow = S.follow ? 2 : ST.rate;
     if (ST.playing && heroLive) { ST.t += dt * ST.rateNow; if (ST.t >= ST.n - 1) ST.t = 0; }
     if (S.follow && (ST.t < big.f0 || ST.t >= big.f0 + big.p.length - 1)) ST.t = big.f0;
-    const storm = S.follow ? trackAt(big, ST.t) : null;
+    const storm = S.follow && toT < .9 ? trackAt(big, ST.t) : null;
     S.fw = mix(S.fw, storm ? 1 : 0, 1 - Math.exp(-dt * 2.4));
     if (S.follow && storm && S.drag === null) S.stormLat = mix(S.stormLat, storm.lat, 1 - Math.exp(-dt * 3.2));
-    if (S.drag === null && !REDUCED && !(S.follow && storm)) S.yaw += dt * mix(mix(S.spin, 1.1, toF), MIL.playing ? 9 : 2, toM) * (1 - morph);
+    if (S.drag === null && !REDUCED && !(S.follow && storm) && !PIN.on && !S.hold) S.yaw += dt * mix(mix(S.spin, 1.1, toF), MIL.playing ? 9 : 2, toM) * (1 - morph);
     if (tropicsOn && !WD.paused && waveLive) {
       WD.stepsDebt += dt * 6 * 24;                           // 6 model days per second
       const n = Math.min(Math.floor(WD.stepsDebt), 12);
@@ -1019,9 +1067,13 @@ function startRender(R) {
       const d = facingAngle(ox, ox * D / fc, D * Rpx / Math.hypot(fc, Rpx), D, fc);
       S.yaw += (shortest(S.yaw, storm.lon - d) - S.yaw) * (1 - Math.exp(-dt * 3.2));
     }
+    if (PIN.go) {                                            // turning to a place, kept clear of the handle
+      const k = REDUCED ? 1 : 1 - Math.exp(-dt * 4), to = Math.min(Math.max(PIN.lat - 30, -50), 50), d = shortest(S.yaw, PIN.lon) - S.yaw;
+      S.yaw += d * k; S.pitchUser = mix(S.pitchUser || 0, to, k); if (Math.abs(d) < .1 && Math.abs(S.pitchUser - to) < .1) PIN.go = false;
+    }
     let yaw = S.yaw, pitch = mix(S.pitch, 0, 1);
     const align = ease(inT / .75) * (1 - ease(outT / .7));
-    if (align > .999) S.yaw = 62;                            // unseen here: the futures open on South Asia and Africa
+    if (align > .999) { S.yaw = PIN.on ? PIN.lon : 62; S.hold = false; }                            // unseen here: the futures open on South Asia and Africa
     yaw = mix(S.yaw, shortest(S.yaw, LON_C), align);
     pitch = mix(mix(mix(mix(14, S.stormLat, S.fw), 0, ease(inT / .7)), 16, toF), 8, toM);
     if (S.pitchUser !== undefined) pitch += S.pitchUser * (1 - align);
@@ -1032,6 +1084,7 @@ function startRender(R) {
     const fx = (rb.left - S.W / 2) * u + (LON_C - lw) * kx;
     const fy = -bandY * u;
 
+    CAM.v = { yaw, pitch, R3, ox, oy, u, D, fc, morph, scene: toT < .3 ? "storm" : tropicsOn && morph > .9 ? (waveLive ? "wave" : "nino") : toF > .7 && toM < .3 ? "worlds" : toM > .7 && rC.top > vh * .1 ? "mill" : null };
     /* streaks: painted in longitude and latitude, fading, then laid over the planet */
     const heroWind = toF < .95 && morph < .7 && !REDUCED;
     if (!gl) { SW.wind = heroWind; SW.wdt += dt; }
@@ -1141,6 +1194,7 @@ function startRender(R) {
     if (MIL.data && !REDUCED) drawWarp(S.W / 2 + ox, S.H / 2 + oy, Rpx, MIL.playing && milOn ? MIL.rate / 50 : 0);
     if (toT < .6) { heroClock(); }
     placeTags(toT < .25 && showGlobe ? yaw : null, pitch, R3, ox * u, -oy * u, D, fc);
+    drawProbe();
     requestAnimationFrame(frame);
   }
   requestAnimationFrame(frame);
@@ -1174,7 +1228,7 @@ function placeTags(yaw, pitch, R3, wx, wy, D, fc) {
   if (yaw !== null) {
     const m = rotMat(yaw, pitch);
     for (const tr of ST.tracks) {
-      const a = trackAt(tr, ST.t); if (!a || a.p > 985 || used >= 5) continue;
+      const a = trackAt(tr, ST.t); const sel = tr === ST.tracks[ST.sel]; if (!a || (a.p > 985 && !(sel && S.follow)) || used >= 5) continue;
       const lam = a.lon * Math.PI / 180, phi = a.lat * Math.PI / 180, nx = Math.cos(phi) * Math.sin(lam), ny = Math.sin(phi), nz = Math.cos(phi) * Math.cos(lam);
       const vx = m[0] * nx + m[3] * ny + m[6] * nz, vy = m[1] * nx + m[4] * ny + m[7] * nz, vz = m[2] * nx + m[5] * ny + m[8] * nz;
       if (vz < .22) continue;
@@ -1182,8 +1236,8 @@ function placeTags(yaw, pitch, R3, wx, wy, D, fc) {
       let el = tagEls[used];
       if (!el) { el = document.createElement("div"); el.className = "stag"; el.innerHTML = "<i></i><span></span>"; box.append(el); tagEls[used] = el; }
       el.hidden = false; el.style.transform = `translate(${sx.toFixed(1)}px,${sy.toFixed(1)}px)`;
-      el.classList.toggle("quiet", tr !== ST.tracks[0]);
-      if (tr === ST.tracks[0]) el.lastChild.textContent = `${Math.round(a.p)} hPa · ${Math.round(a.v)} m/s`;
+      el.classList.toggle("quiet", !sel);
+      if (sel) el.lastChild.textContent = `${Math.round(a.p)} hPa · ${Math.round(a.v)} m/s`;
       used++;
     }
   }
@@ -1200,10 +1254,197 @@ function heroClock() {
   $("heroClock").textContent = `Year ${M.model_year} · ${d + 1} ${MONTHS[m]} · ${String(hh).padStart(2, "0")} UTC`;
 }
 const fmt = (v, d) => v.toFixed(d);
+/* ---- reading values, places, comparisons, shared views ---- */
+const PLACES = [["Seoul", 37.6, 127], ["Tokyo", 35.7, 139.7], ["Beijing", 39.9, 116.4], ["Manila", 14.6, 121], ["Jakarta", -6.2, 106.8], ["Bangkok", 13.8, 100.5], ["Dhaka", 23.8, 90.4],
+  ["Delhi", 28.6, 77.2], ["Mumbai", 19.1, 72.9], ["Karachi", 24.9, 67], ["Riyadh", 24.7, 46.7], ["Cairo", 30, 31.2], ["Nairobi", -1.3, 36.8], ["Lagos", 6.5, 3.4], ["Johannesburg", -26.2, 28], ["Moscow", 55.8, 37.6], ["Paris", 48.9, 2.4],
+  ["London", 51.5, -.1], ["Madrid", 40.4, -3.7], ["New York", 40.7, -74], ["Los Angeles", 34.1, -118.2], ["Mexico City", 19.4, -99.1], ["São Paulo", -23.6, -46.6], ["Buenos Aires", -34.6, -58.4], ["Sydney", -33.9, 151.2]]
+  .sort((a, b) => a[0] < b[0] ? -1 : 1);
+const PIN = { on: false, lat: 0, lon: 0, name: "", go: false, s: null };
+const PROBE = { x: 0, y: 0, on: false, band: false };
+const CAM = { v: null };                                         // the last frame's camera and what it showed
+const minus = (v, d) => { const s = Math.abs(v).toFixed(d); return (+s === 0 ? "" : v < 0 ? "−" : "+") + s; };
+const llName = (lat, lon) => { const l = ((lon + 180) % 360 + 360) % 360 - 180; return `${Math.abs(lat).toFixed(1)}°${lat < 0 ? "S" : "N"} ${Math.abs(l).toFixed(1)}°${l < 0 ? "W" : "E"}`; };
+function bil(A, off, st, W, H, x, y) {                           // bilinear between cell centers: wraps in longitude, holds at the poles
+  x = ((x % W) + W) % W; y = Math.min(Math.max(y, 0), H - 1);
+  const i0 = Math.floor(x) % W, j0 = Math.min(Math.floor(y), H - 2), a = x - Math.floor(x), b = y - j0, i1 = (i0 + 1) % W, p = j0 * W, q = p + W;
+  return (A[off + st * (p + i0)] * (1 - a) + A[off + st * (p + i1)] * a) * (1 - b) + (A[off + st * (q + i0)] * (1 - a) + A[off + st * (q + i1)] * a) * b;
+}
+function unproject(sx, sy) {                                     // the sphere under a screen point, by the globe's own camera
+  const c = CAM.v; if (!c || c.morph > .02) return null;
+  const cx = c.ox * c.u, cy = -c.oy * c.u, dx = (sx - S.W / 2) / c.fc, dy = (S.H / 2 - sy) / c.fc, dd = dx * dx + dy * dy + 1;
+  const b = -dx * cx - dy * cy - c.D, q = b * b - dd * (cx * cx + cy * cy + c.D * c.D - c.R3 * c.R3);
+  if (q < 0) return null;
+  const t = (-b - Math.sqrt(q)) / dd, nx = (t * dx - cx) / c.R3, ny = (t * dy - cy) / c.R3, nz = (c.D - t) / c.R3;
+  const p = c.pitch * Math.PI / 180, cp = Math.cos(p), sp = Math.sin(p), y = cp * ny + sp * nz, z = -sp * ny + cp * nz;
+  return { lat: Math.asin(Math.min(Math.max(y, -1), 1)) * 180 / Math.PI, lon: Math.atan2(nx, z) * 180 / Math.PI + c.yaw };
+}
+function project(lat, lon) {
+  const c = CAM.v, m = rotMat(c.yaw, c.pitch), la = lat * Math.PI / 180, lo = lon * Math.PI / 180, nx = Math.cos(la) * Math.sin(lo), ny = Math.sin(la), nz = Math.cos(la) * Math.cos(lo);
+  const vx = m[0] * nx + m[3] * ny + m[6] * nz, vy = m[1] * nx + m[4] * ny + m[7] * nz, vz = m[2] * nx + m[5] * ny + m[8] * nz, w = c.D - vz * c.R3;
+  return [S.W / 2 + (vx * c.R3 + c.ox * c.u) * c.fc / w, S.H / 2 - (vy * c.R3 - c.oy * c.u) * c.fc / w, vz];
+}
+const futT = (w, k, lat, lon) => { const [lo, hi] = META.future.dT; return lo + (hi - lo) * bil(S.fut, 4 * 240 * 120 * (40 * w + k), 4, 240, 120, lon / 1.5, (lat + 88.5) / 1.5) / 255; };
+function futAt(w, year, lat, lon) { const f = sat((year - 2022) / 78) * 39, k = Math.min(Math.floor(f), 38); return mix(futT(w, k, lat, lon), futT(w, k + 1, lat, lon), f - k); }
+function readAt(lat, lon) {                                      // what the scene in view shows at a place, one line each
+  const c = CAM.v, x = lon / 1.5, y = (lat + 88.5) / 1.5, n = 240 * 120;
+  if (c.scene === "storm") {
+    const f0 = Math.floor(ST.t), f1 = Math.min(f0 + 1, ST.n - 1), t = ST.t - f0, M = META.storm, uv = [0, 0]; windAt(lon, lat, f0, f1, t, uv);
+    const g = (ch) => mix(bil(ST.rg, 2 * f0 * n + ch, 2, 240, 120, x, y), bil(ST.rg, 2 * f1 * n + ch, 2, 240, 120, x, y), t) / 255, r = g(0) * M.rain_sqrt[1];
+    return [`${Math.hypot(uv[0], uv[1]).toFixed(0)} m/s wind`, `${(r * r).toFixed(0)} mm/day rain`, `${(1000 + M.mslp[0] + (M.mslp[1] - M.mslp[0]) * g(1)).toFixed(0)} hPa`];
+  }
+  if (c.scene === "worlds") return [`<span class="c1">SSP1 ${minus(futAt(0, S.year, lat, lon), 1)} K</span>`, `<span class="c3">SSP3 ${minus(futAt(1, S.year, lat, lon), 1)} K</span>`];
+  if (c.scene === "mill" && MIL.data) {
+    const y0 = Math.min(Math.floor(MIL.year), 999), y1 = Math.min(y0 + 1, 999), g = (k) => bil(MIL.data, 7200 * k, 1, 120, 60, (lon + .75) / 3 - .5, (lat + 89.25) / 3 - .5), [lo, hi] = META.mil.t2m_anom;
+    return [`${minus(lo + (hi - lo) * mix(g(y0), g(y1), MIL.year - y0) / 255, 1)} K`];
+  }
+  const jb = (lat + 30) / 1.5, sea = Math.abs(lat) <= 30 && WD.oc.sea[Math.round(jb) * NX + Math.round(((x % NX) + NX) % NX) % NX];
+  if (!sea) return null;
+  if (c.scene === "wave") return [`${minus(bil(WD.oc.h, 0, 1, NX, NYB, x, jb), 1)} m thermocline`];
+  if (c.scene === "nino") {
+    const e0 = Math.floor(ENSO.frame), e1 = Math.min(e0 + 1, ENSO.n - 1), E = META.enso, g = (ch, r) => r[0] + (r[1] - r[0]) * mix(bil(ENSO.raw, 4 * e0 * NX * NYB + ch, 4, NX, NYB, x, jb), bil(ENSO.raw, 4 * e1 * NX * NYB + ch, 4, NX, NYB, x, jb), ENSO.frame - e0) / 255;
+    return [`${minus(g(0, E.sst), 1)} K sea surface`, `${minus(g(1, E.h), 0)} m thermocline`];
+  }
+  return null;
+}
+function drawProbe() {                                           // the label at the pointer and the marker of the kept place
+  const c = CAM.v, el = $("probe"), pin = $("pin");
+  let ll = null;
+  if (PROBE.on && c.scene && S.drag === null) {
+    if (c.scene === "wave" || c.scene === "nino") {
+      const r = $("band").getBoundingClientRect(), [lw, le] = lonWindow();
+      if (PROBE.band) ll = { lon: lw + (PROBE.x - r.left) / r.width * (le - lw), lat: 31 - (PROBE.y - r.top) / r.height * 62 };
+    } else if (!PROBE.band) ll = unproject(PROBE.x, PROBE.y);
+  }
+  const at = PIN.on && ll && !PROBE.band && project(PIN.lat, PIN.lon), v = ll && !(at && at[2] > .2 && Math.hypot(at[0] - PROBE.x, at[1] - PROBE.y) < 24) && readAt(ll.lat, ll.lon);
+  el.hidden = !v;
+  if (v) {
+    const h = `<b>${llName(ll.lat, ll.lon)}</b>${v.join("<br>")}`; if (el.lastHTML !== h) { el.innerHTML = h; el.lastHTML = h; }
+    const right = PROBE.x > S.W - 190; el.style.transform = `translate(${Math.round(PROBE.x + (right ? -14 : 16))}px,${Math.round(Math.min(PROBE.y + 14, S.H - 84))}px)${right ? " translateX(-100%)" : ""}`;
+  }
+  const on = PIN.on && c.morph < .02 && (c.scene === "storm" || c.scene === "worlds" || c.scene === "mill"), p = on ? project(PIN.lat, PIN.lon) : null;
+  pin.hidden = !on || p[2] < .2;
+  if (!pin.hidden) {
+    const w = readAt(PIN.lat, PIN.lon) || [], h = `<b>${PIN.name}</b>${w.join("<br>")}`;
+    if (pin.lastHTML !== h) { pin.lastChild.innerHTML = h; pin.lastHTML = h; }
+    pin.style.transform = `translate(${p[0].toFixed(1)}px,${p[1].toFixed(1)}px)`; pin.classList.toggle("flip", p[0] > S.W - 170);
+  }
+}
+function setPin(lat, lon, name, go) {
+  PIN.on = true; PIN.lat = lat; PIN.lon = lon; PIN.name = name || llName(lat, lon); PIN.go = !!go; PIN.s = [0, 1].map((w) => Array.from({ length: 40 }, (_, k) => futT(w, k, lat, lon)));
+  const i = PLACES.findIndex((p) => p[0] === PIN.name);
+  for (const e of document.querySelectorAll(".place")) e.value = i < 0 ? "" : i;
+  for (const e of document.querySelectorAll(".unpin")) e.hidden = false;
+  $("qPlace").hidden = false; $("qPlace").textContent = PIN.name;
+}
+function clearPin() {
+  PIN.on = PIN.go = false;
+  for (const e of document.querySelectorAll(".place")) e.value = "";
+  for (const e of document.querySelectorAll(".unpin")) e.hidden = true;
+  $("qPlace").hidden = true; if (S.q === "place") setQ("exposure");
+}
+
+/* two worlds: one quantity at a time, both worlds, on the slider's own axis */
+const QUANT = { exposure: ["Billion heatwave person-days a year", 0], days_per_person: ["Heatwave days per person a year", 0], t2m_change: ["Global temperature change, K", 1], co2: ["CO₂, ppm", 0] };
+function setQ(q) {
+  S.q = q; for (const b of document.querySelectorAll("#quant button")) b.setAttribute("aria-pressed", b.dataset.q === q ? "true" : "false");
+}
+const qSeries = () => S.q === "place" ? PIN.s : [META.future_series.vl[S.q], META.future_series.h[S.q]];
+function qAt(s, year) { const f = sat((year - 2022) / 78) * (s.length - 1), k = Math.min(Math.floor(f), s.length - 2); return mix(s[k], s[k + 1], f - k); }
+function drawCompare() {
+  const c = $("chartF"), { x, w, h } = fit2d(c), s = qSeries(), all = s[0].concat(s[1]), d = S.q === "place" || S.q === "t2m_change" ? 1 : 0;
+  let lo = Math.min(...all), hi = Math.max(...all); const pad = (hi - lo) * .12 || 1; lo -= pad; hi += pad;
+  const end = S.W <= 900 ? 34 : 66, l = 8, r = w - end - 8, X = (k, n) => l + k / (n - 1) * (r - l), Y = (v) => 3 + (hi - v) / (hi - lo) * (h - 6), px = l + sat((S.year - 2022) / 78) * (r - l);
+  x.clearRect(0, 0, w, h);
+  if (lo < 0 && hi > 0) { x.strokeStyle = LINE; x.lineWidth = 1; x.beginPath(); x.moveTo(l, Y(0)); x.lineTo(r, Y(0)); x.stroke(); }
+  x.lineJoin = "round";
+  s.forEach((a, k) => {
+    const col = k ? "#ff8250" : "#5fcbea", path = () => { x.beginPath(); a.forEach((v, i) => i ? x.lineTo(X(i, a.length), Y(v)) : x.moveTo(X(0, a.length), Y(v))); x.stroke(); };
+    x.strokeStyle = col; x.lineWidth = 2; x.globalAlpha = .32; path();
+    x.save(); x.beginPath(); x.rect(0, 0, px, h); x.clip(); x.globalAlpha = 1; path(); x.restore(); x.globalAlpha = 1;
+  });
+  x.strokeStyle = "rgba(237,242,245,.5)"; x.lineWidth = 1; x.beginPath(); x.moveTo(px, 0); x.lineTo(px, h); x.stroke();
+  s.forEach((a, k) => { x.fillStyle = k ? "#ff8250" : "#5fcbea"; x.strokeStyle = "#050b14"; x.lineWidth = 2; x.beginPath(); x.arc(px, Y(qAt(a, S.year)), 4.5, 0, 6.2832); x.fill(); x.stroke(); });
+  x.font = "11px " + getComputedStyle(document.body).getPropertyValue("--mono"); x.textAlign = "left"; x.textBaseline = "middle";
+  const last = s.map((a) => a[a.length - 1]), up = last[1] >= last[0] ? 1 : 0, ys = last.map(Y), gap = 13 - Math.abs(ys[0] - ys[1]);   // names and values for 2100, beside the lines' ends
+  if (gap > 0) { ys[up] -= gap / 2; ys[1 - up] += gap / 2; }
+  last.forEach((v, k) => { x.fillStyle = INK; x.fillText((end > 40 ? (k ? "SSP3 " : "SSP1 ") : "") + (d ? minus(v, d) : v.toFixed(d)), r + 8, Math.min(Math.max(ys[k], 7), h - 7)); });
+}
 function readouts() {
-  const F = META.future_series, y = S.year;
-  $("yearBig").textContent = Math.floor(y);
-  for (const [k, id] of [["vl", "rE1"], ["h", "rE3"]]) { const v = fmt(interp(F[k].exposure, y), 0), e = $(id); if (e.textContent !== v) e.textContent = v; }
+  $("yearBig").textContent = Math.floor(S.year);
+  const pl = S.q === "place", s = qSeries(), d = pl ? 1 : QUANT[S.q][1], sign = pl || S.q === "t2m_change";
+  ["rE1", "rE3"].forEach((id, k) => { const v = qAt(s[k], S.year), t = sign ? minus(v, d) : fmt(v, d), e = $(id); if (e.textContent !== t) e.textContent = t; });
+  const u = pl ? `${PIN.name}: temperature change, K` : QUANT[S.q][0]; if ($("qUnit").textContent !== u) $("qUnit").textContent = u;
+  drawCompare();
+}
+
+/* a view as an address: #view=worlds&y=2085&q=place&pin=37.6,127,Seoul */
+function viewHash() {
+  const c = CAM.v, scene = c && c.scene || "storm", o = [["view", scene]], r = (v, d = 1) => String(+v.toFixed(d));
+  if (scene === "storm") { o.push(["t", r(ST.t, 2)]); if (S.follow) o.push(["storm", ST.sel + 1]); }
+  if (scene === "nino") o.push(["f", r(ENSO.frame, 2)]);
+  if (scene === "worlds") { o.push(["y", r(S.year)], ["q", S.q]); if (S.split !== null) o.push(["split", r(S.split / S.W, 3)]); }
+  if (scene === "mill") o.push(["y", r(MIL.year, 2)]);
+  if (scene === "storm" || scene === "worlds" || scene === "mill") o.push(["at", `${r(S.yaw)},${r(S.pitchUser || 0)}`]);
+  if (PIN.on) o.push(["pin", [r(PIN.lat), r(((PIN.lon + 180) % 360 + 360) % 360 - 180), PIN.name.includes("°") ? "" : PIN.name].join(",")]);
+  return "#" + o.map(([k, v]) => k + "=" + encodeURIComponent(v).replace(/%2C/g, ",")).join("&");
+}
+function openView() {
+  if (!/^#view=/.test(location.hash)) return;
+  const q = new URLSearchParams(location.hash.slice(1)), num = (k, lo, hi) => { const v = parseFloat(q.get(k)); return Number.isFinite(v) ? Math.min(Math.max(v, lo), hi) : null; };
+  const scene = q.get("view"), root = document.documentElement, y = num("y", 0, 2100), f = num("f", 0, ENSO.n - 1), t = num("t", 0, ST.n - 1), split = num("split", 0, 1);
+  const go = (id, part) => { const e = $(id); root.style.scrollBehavior = "auto"; scrollTo(0, id === "hero" ? 0 : e.offsetTop + part * (e.offsetHeight - innerHeight)); root.style.scrollBehavior = ""; };
+  const pin = (q.get("pin") || "").split(","), la = parseFloat(pin[0]), lo = parseFloat(pin[1]), known = PLACES.find((p) => p[0] === pin[2]);   // only names from the list are shown
+  if (Math.abs(la) <= 90 && Math.abs(lo) <= 360) setPin(la, lo, known && known[0]); else clearPin();
+  if (scene === "wave") go("tropics", .12); else if (scene === "nino") go("tropics", .85); else if (scene === "worlds") go("future", .35); else if (scene === "mill") go("mill", .6); else go("hero");
+  if (scene === "nino" && f !== null) { ENSO.frame = f; $("scrubE").value = f; ENSO.playing = false; setPlay($("playE"), false); }
+  if (scene === "worlds") { if (y !== null) { S.year = Math.max(y, 2022); yrS.value = S.year; } S.playF = false; S.playedOnce = true; setPlay($("playF"), false); S.split = split === null ? null : Math.min(Math.max(split * S.W, 40), S.W - 40); setQ(QUANT[q.get("q")] || (q.get("q") === "place" && PIN.on) ? q.get("q") : "exposure"); }
+  if (scene === "mill") { if (y !== null) { MIL.year = Math.min(y, 999.99); $("yearM").value = MIL.year; } MIL.playing = false; MIL.played = true; setPlay($("playM"), false); }
+  if (scene === "storm") { const k = num("storm", 1, ST.tracks.length); if (k) { ST.sel = Math.round(k) - 1; followStorm(true); } if (t !== null) ST.t = t; ST.playing = false; setPlay($("pauseH"), false); }
+  const at = (q.get("at") || "").split(",").map(Number);
+  if (at.length === 2 && at.every(Number.isFinite)) { S.yaw = at[0] % 360; S.pitchUser = Math.min(Math.max(at[1], -50), 50); S.hold = true; }
+}
+let toastT = 0;
+function toast(s) { const e = $("toast"); e.textContent = s; e.classList.add("on"); clearTimeout(toastT); toastT = setTimeout(() => e.classList.remove("on"), 2600); }
+function followStorm(on) {
+  S.follow = on; $("follow").setAttribute("aria-pressed", on ? "true" : "false");
+  $("nextStorm").hidden = !on; $("nextStorm").textContent = `Storm ${ST.sel + 1} of ${ST.tracks.length} ›`;
+}
+function bindFeatures() {
+  setQ("exposure");
+  $("nextStorm").onclick = () => { ST.sel = (ST.sel + 1) % ST.tracks.length; ST.t = ST.tracks[ST.sel].f0; followStorm(true); };
+  for (const b of document.querySelectorAll("#quant button")) b.onclick = () => setQ(b.dataset.q);
+  for (const e of document.querySelectorAll(".place")) {
+    PLACES.forEach((p, i) => e.append(new Option(p[0], i)));
+    e.onchange = () => { if (e.value === "") { clearPin(); return; } const p = PLACES[+e.value]; setPin(p[1], p[2], p[0], true); if (e.closest("#futBottom")) setQ("place"); };
+  }
+  for (const e of document.querySelectorAll(".unpin")) e.onclick = clearPin;
+  $("burstW").onclick = () => { S.hintDone = true; westerly(1); }; $("burstE").onclick = () => { S.hintDone = true; westerly(-1); };
+  /* the thousand years: straight to its extremes (the first two years are left out, as in the statistics) */
+  const arg = (f) => { let b = 2; for (let y = 3; y < 1000; y++) if (f(y) > f(b)) b = y; return b; };
+  const jump = (y) => { MIL.year = y; $("yearM").value = y; MIL.playing = false; MIL.played = true; setPlay($("playM"), false); };
+  $("jNino").onclick = () => jump(arg((y) => MIL.state[y])); $("jNina").onclick = () => jump(arg((y) => -MIL.state[y])); $("jWarm").onclick = () => jump(arg((y) => META.mil.t2m_c[y]));
+  const rates = [20, 60, 5]; $("rateM").onclick = () => { MIL.rate = rates[(rates.indexOf(MIL.rate) + 1) % 3]; $("rateM").textContent = MIL.rate + " yr/s"; };
+  /* pointing reads; a click or a tap keeps the place */
+  const gone = () => { PROBE.on = false; };
+  addEventListener("pointermove", (e) => {
+    if (e.pointerType !== "mouse") return;
+    PROBE.x = e.clientX; PROBE.y = e.clientY; PROBE.band = !!e.target.closest("#band");
+    PROBE.on = !e.target.closest("button,input,select,a,.bottom,.head,.lower,dialog,.grip,h1,p"); 
+  }, { passive: true });
+  document.documentElement.addEventListener("pointerleave", gone); addEventListener("blur", gone);
+  let down = null;
+  addEventListener("pointerdown", (e) => { down = [e.clientX, e.clientY]; PIN.go = false; }, { capture: true, passive: true });
+  for (const el of [$("hero"), $("futurePin"), $("millPin")]) el.addEventListener("click", (e) => {
+    if (e.target.closest("button,input,select,a,.bottom") || !down || Math.hypot(e.clientX - down[0], e.clientY - down[1]) > 6) return;
+    const ll = unproject(e.clientX, e.clientY); if (ll) { const q = S.q; setPin(ll.lat, ll.lon); setQ(el === $("futurePin") ? "place" : q); }
+  });
+  $("share").onclick = async () => {
+    const h = viewHash(); let ok = false;
+    try { history.replaceState(null, "", h); } catch (_) { /* some previews do not allow it */ }
+    try { await navigator.clipboard.writeText(location.href.split("#")[0] + h); ok = true; } catch (_) { /* no clipboard: the address bar has it */ }
+    toast(ok ? "Link to this view copied" : "This view is in the address bar");
+  };
+  addEventListener("hashchange", openView);
 }
 
 /* ---- input ---- */
@@ -1245,7 +1486,7 @@ function bindUI() {
   $("about").onclick = () => box.showModal();
   $("aboutClose").onclick = () => box.close();
   box.addEventListener("click", (e) => { if (e.target === box) box.close(); });
-  $("follow").onclick = (e) => { S.follow = !S.follow; e.target.setAttribute("aria-pressed", S.follow ? "true" : "false"); };
+  $("follow").onclick = () => followStorm(!S.follow);
   $("pauseH").onclick = () => { ST.playing = !ST.playing; setPlay($("pauseH"), ST.playing); };
   setPlay($("pauseH"), ST.playing);
   $("playM").onclick = () => {
@@ -1258,7 +1499,7 @@ function bindUI() {
   for (const el of [$("hero"), $("futurePin"), $("millPin")]) {
     el.addEventListener("pointerdown", (e) => {
       if (e.target.closest("button,input,a,.bottom")) return;
-      S.follow = false; $("follow").setAttribute("aria-pressed", "false");
+      followStorm(false); S.hold = false;
       if (e.pointerType !== "mouse" && el !== $("hero") && innerWidth <= 900) return;
       S.drag = { x: e.clientX, y: e.clientY, yaw: S.yaw, p: S.pitchUser || 0 }; el.setPointerCapture(e.pointerId); el.style.cursor = "grabbing";
     });
@@ -1281,6 +1522,7 @@ function bindUI() {
     grip.setAttribute("aria-valuenow", Math.round(S.split / S.W * 100));
   });
   addEventListener("resize", resize);
+  bindFeatures();
   legend($("legW"), "−12", 0, "+12", "m");
   legend($("legE"), "−3", 0, "+3", "K");
   legend($("legF"), "−4", 0, "+4", "K");
@@ -1774,12 +2016,13 @@ async function main() {
     for (let p = 0; p < a.n * n; p++) { rg[2 * p] = rr[p]; rg[2 * p + 1] = pp[p]; }
     stRG = rg;
     if (gl) texArray(7, a.w, a.h, a.n, rg, gl.RG8);
-    ST.tracks = M.tracks; ST.t = M.start_frame; ST.rateNow = ST.rate;
+    ST.rg = rg; ST.tracks = M.tracks; ST.t = M.start_frame; ST.rateNow = ST.rate;
     const big = trackAt(M.tracks[0], M.start_frame); if (big) { S.yaw = big.lon + 30; S.stormLat = big.lat; }
   }
   const fa = META.future.atlas_vl, fb = META.future.atlas_h, fd = new Uint8Array(4 * 240 * 120 * 80);
   fd.set(layers(sources.fut_vl, fa), 0); fd.set(layers(sources.fut_h, fb), 4 * 240 * 120 * 40);
-  const ea = E.atlas, ed = layers(sources.enso, ea);
+  S.fut = fd;
+  const ea = E.atlas, ed = layers(sources.enso, ea); ENSO.raw = ed;
   if (gl) {
     texArray(3, 240, 120, 80, fd);
     texArray(4, 240, 41, ea.n, ed);
@@ -1828,6 +2071,7 @@ async function main() {
     bindUI();
     resize();
     window.__rescene = { S, WD, ENSO, META, MIL, ST, SW };
+    openView();
     startRender(null);
     return;
   }
@@ -1875,6 +2119,7 @@ async function main() {
   bindUI();
   resize();
   window.__rescene = { S, WD, ENSO, META, MIL, ST };
+  openView();
   startRender({ globe, line, halo, nIdx: idx.length, vaoG, vaoL, vaoH, lineVBO, trail, fade, vaoT, trailVBO, vaoK, TR });
 }
 main().catch((e) => { console.error(e); const n = $("nogl"); n.textContent = "This browser could not draw the planet."; n.classList.remove("gone"); n.style.display = "block"; });
